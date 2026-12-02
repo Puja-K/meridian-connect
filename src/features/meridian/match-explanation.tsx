@@ -29,13 +29,13 @@ export function MatchExplanationPanel({ fallback }: { fallback: MatchExplanation
       : fallback;
   return (
     <div className="match-explanation">
-      <div aria-live="polite">
-        <div className="match-label">
-          <Sparkles size={13} />
-          {explanation.source === "llm" ? "AI explanation" : "Evidence preview"}
-        </div>
-        <p className="match-text">{explanation.summary}</p>
+      <div className="match-label">
+        <Sparkles size={13} aria-hidden="true" />
+        Why this match?
       </div>
+      <p className="match-text" aria-live="polite">
+        {explanation.summary}
+      </p>
     </div>
   );
 }

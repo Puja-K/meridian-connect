@@ -131,7 +131,11 @@ describe("Discovery route", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Select Jamie Wilson" }));
     expect(await screen.findByText("Validated explanation for a8 / s2")).toBeInTheDocument();
-    await waitFor(() => expect(screen.getAllByText("AI explanation")).toHaveLength(4));
+    await waitFor(() =>
+      expect(screen.getAllByText(/Validated explanation for a8/)).toHaveLength(4),
+    );
+    expect(screen.getAllByText("Why this match?")).toHaveLength(4);
+    expect(screen.queryByText(/^(AI explanation|Evidence preview)$/i)).not.toBeInTheDocument();
     expect(
       results.mock.calls.map(([attendeeId, sponsorId]) => [attendeeId, sponsorId]).sort(),
     ).toEqual([
@@ -205,12 +209,13 @@ describe("Discovery route", () => {
     fireEvent.click(screen.getByRole("button", { name: "Select Jamie Wilson" }));
     await waitFor(() => expect(finishJamie).toBeTypeOf("function"));
     const card = (await screen.findByRole("heading", { name: "Stackline" })).closest("article")!;
-    expect(within(card).getByText("Evidence preview")).toBeInTheDocument();
+    expect(within(card).getByText("Why this match?")).toBeInTheDocument();
     await act(async () => finishAlex?.());
     expect(screen.queryByText("Explanation for a1 / s1")).not.toBeInTheDocument();
     expect(within(card).getByRole("button", { name: "Request introduction" })).toBeEnabled();
     await act(async () => finishJamie?.());
     expect(await within(card).findByText("Explanation for a8 / s1")).toBeInTheDocument();
+    expect(within(card).getByText("Why this match?")).toBeInTheDocument();
   });
 
   it("retains the evidence preview when an automatic request returns a fabricated claim", async () => {
@@ -247,8 +252,9 @@ describe("Discovery route", () => {
         data: { source: "deterministic-fallback" },
       });
     }
-    expect(within(card).getByText("Evidence preview")).toBeInTheDocument();
+    expect(within(card).getByText("Why this match?")).toBeInTheDocument();
     expect(screen.queryByText(fabricated)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^(AI explanation|Evidence preview)$/i)).not.toBeInTheDocument();
   });
 
   it("shows an unavailable state and directory link if the vectors cannot be loaded", async () => {

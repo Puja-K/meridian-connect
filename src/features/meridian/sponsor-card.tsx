@@ -6,12 +6,14 @@ import {
   Workflow,
   Cloud,
   ArrowRight,
+  Check,
   BadgeCheck,
   Sparkles,
   Award,
   TrendingUp,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useDemo } from "./context";
 import { MatchExplanationPanel } from "./match-explanation";
 import type { MatchExplanation, Sponsor } from "./types";
 const marks = {
@@ -38,6 +40,40 @@ export function TierBadge({ sponsor }: { sponsor: Sponsor }) {
     </span>
   );
 }
+
+function IntroductionButton({
+  sponsor,
+  onIntroduce,
+  enabled = true,
+  variant = "default",
+  className,
+}: {
+  sponsor: Sponsor;
+  onIntroduce: (sponsor: Sponsor) => void;
+  enabled?: boolean;
+  variant?: "default" | "outline";
+  className: string;
+}) {
+  const { history } = useDemo();
+  const requested = history.some(
+    (request) => request.sponsorId === sponsor.id && request.status !== "revoked",
+  );
+  const disabled = requested || !enabled || sponsor.approvalStatus !== "approved";
+
+  return (
+    <Button
+      type="button"
+      variant={variant}
+      className={className}
+      disabled={disabled}
+      onClick={disabled ? undefined : () => onIntroduce(sponsor)}
+    >
+      {requested ? "Introduction requested" : "Request introduction"}
+      {requested ? <Check aria-hidden="true" /> : <ArrowRight aria-hidden="true" />}
+    </Button>
+  );
+}
+
 export function SponsorCard({
   sponsor,
   explanation,
@@ -57,7 +93,9 @@ export function SponsorCard({
         <SponsorMark sponsor={sponsor} />
         <TierBadge sponsor={sponsor} />
       </div>
-      <h3 className="sponsor-name">{sponsor.name}</h3>
+      <h3 tabIndex={-1} className="sponsor-name">
+        {sponsor.name}
+      </h3>
       <p className="sponsor-description">{sponsor.description}</p>
       <div className="capabilities">
         <div className="approved-label">
@@ -84,15 +122,13 @@ export function SponsorCard({
           <p className="match-text">{sponsor.targetRoles.join(" · ")}</p>
         </div>
       )}
-      <Button
+      <IntroductionButton
+        sponsor={sponsor}
+        onIntroduce={onIntroduce}
+        enabled={introductionsEnabled}
         variant="outline"
         className="w-full justify-between text-primary"
-        onClick={() => onIntroduce(sponsor)}
-        disabled={!introductionsEnabled || sponsor.approvalStatus !== "approved"}
-      >
-        Request introduction
-        <ArrowRight />
-      </Button>
+      />
       {rank && (
         <div className="rank mt-3 justify-center">
           <TrendingUp size={11} />
@@ -121,7 +157,9 @@ export function FeaturedSponsor({
         <SponsorMark sponsor={sponsor} />
         <div>
           <div className="flex flex-wrap items-center gap-3">
-            <h3 className="sponsor-name">{sponsor.name}</h3>
+            <h3 tabIndex={-1} className="sponsor-name">
+              {sponsor.name}
+            </h3>
             <TierBadge sponsor={sponsor} />
           </div>
           <MatchExplanationPanel fallback={explanation} />
@@ -138,10 +176,11 @@ export function FeaturedSponsor({
           </div>
         </div>
         <div className="featured-action">
-          <Button onClick={() => onIntroduce(sponsor)} className="justify-between">
-            Request introduction
-            <ArrowRight />
-          </Button>
+          <IntroductionButton
+            sponsor={sponsor}
+            onIntroduce={onIntroduce}
+            className="justify-between"
+          />
           <span>Separate from your organic matches</span>
         </div>
       </div>
