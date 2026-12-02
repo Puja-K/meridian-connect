@@ -1,5 +1,5 @@
-import { describe, it, expect } from "vitest";
-import { attendees, sponsors, previewHistory, contactFields } from "@/features/meridian/data";
+import { afterEach, describe, it, expect } from "vitest";
+import { attendees, sponsors, contactFields } from "@/features/meridian/data";
 import {
   attendeeEmbeddingText,
   embeddingInputs,
@@ -16,6 +16,10 @@ import {
   validateEmbeddingFixture,
 } from "@/features/meridian/matching";
 import relevance from "./meridian-relevance.json";
+import {
+  createIntroductionStore,
+  INTRODUCTION_STORAGE_KEY,
+} from "@/features/meridian/introduction-store";
 import { sponsorServices } from "@/features/meridian/services";
 function firstAttendee() {
   const attendee = attendees[0];
@@ -36,9 +40,12 @@ describe("Synthetic product constraints", () => {
     for (const tier of ["Platinum", "Gold", "Silver"])
       expect(sponsors.filter((s) => s.tier === tier)).toHaveLength(2);
   });
+  afterEach(() => localStorage.removeItem(INTRODUCTION_STORAGE_KEY));
+
   it("denies introduction without explicit sponsor authorization", async () => {
     const a = firstAttendee();
-    const result = await sponsorServices.requestIntroduction(a.id, "s1", {
+    const store = createIntroductionStore();
+    const result = await store.services.requestIntroduction(a.id, "s1", {
       sponsorId: "s1",
       authorized: false,
       fields: contactFields(a),
@@ -47,31 +54,38 @@ describe("Synthetic product constraints", () => {
   });
   it("denies authorization made for a different sponsor", async () => {
     const a = firstAttendee();
-    const result = await sponsorServices.requestIntroduction(a.id, "s1", {
+    const store = createIntroductionStore();
+    const result = await store.services.requestIntroduction(a.id, "s1", {
       sponsorId: "s2",
       authorized: true,
+      authorization: store.authorize("s2"),
       fields: contactFields(a),
     });
     expect(result.state).toBe("denied");
   });
-  it("never simulates a persisted introduction even when consent is checked", async () => {
+  it("persists a synthetic introduction when valid consent is checked", async () => {
     const a = firstAttendee();
-    const before = previewHistory(a.id);
-    const result = await sponsorServices.requestIntroduction(a.id, "s1", {
+    const store = createIntroductionStore();
+    const result = await store.services.requestIntroduction(a.id, "s1", {
       sponsorId: "s1",
       authorized: true,
+      authorization: store.authorize("s1"),
       fields: contactFields(a),
     });
-    expect(result).toMatchObject({ state: "error", code: "NOT_CONNECTED" });
-    expect(previewHistory(a.id)).toEqual(before);
-  });
-  it("does not pretend to revoke consent in the unconnected service", async () => {
-    const before = previewHistory("a1");
-    expect(await sponsorServices.revokeSponsorConsent("a1", "s5")).toMatchObject({
-      state: "error",
-      code: "NOT_CONNECTED",
+    expect(result).toMatchObject({
+      state: "success",
+      mode: "synthetic-local",
+      data: { status: "requested", synthetic: true },
     });
-    expect(previewHistory("a1")).toEqual(before);
+    expect(store.getSnapshot().history).toHaveLength(1);
+  });
+  it("does not revoke consent that was never granted", async () => {
+    const store = createIntroductionStore();
+    expect(await store.services.revokeSponsorConsent("a1", "s5")).toMatchObject({
+      state: "denied",
+      code: "NO_ACTIVE_CONSENT",
+    });
+    expect(store.getSnapshot().history).toEqual([]);
   });
   it("proposes exactly name, email, role, and company for sharing", () => {
     const a = firstAttendee();
@@ -284,4 +298,18 @@ describe("Semantic discovery services", () => {
       data: { text: explanation, source: "synthetic-preview" },
     });
   });
+});
+
+it("preserves the Jamie Wilson Demo B organic scores and featured placement", async () => {
+  const organic = await sponsorServices.getSponsorRecommendations("a8");
+  const featured = await sponsorServices.getFeaturedPlatinumSponsor("a8");
+  if (organic.state !== "success" || featured.state !== "success")
+    throw new Error("Expected placements");
+
+  expect(organic.data.map(({ sponsorId, similarity }) => [sponsorId, similarity])).toEqual([
+    ["s5", expect.closeTo(0.675094, 6)],
+    ["s4", expect.closeTo(0.583086, 6)],
+    ["s1", expect.closeTo(0.541711, 6)],
+  ]);
+  expect(featured.data).toMatchObject({ sponsorId: "s2", similarity: expect.closeTo(0.51919, 6) });
 });

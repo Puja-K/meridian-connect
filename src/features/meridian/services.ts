@@ -1,13 +1,7 @@
-import { attendees, sponsors, previewHistory } from "./data";
+import { attendees, sponsors } from "./data";
 import { embeddingInputs } from "./embedding-profiles";
 import { rankSponsors, validateEmbeddingFixture, type ScoredSponsor } from "./matching";
 import type { Attendee, Recommendation, SponsorServices, ServiceResult } from "./types";
-const unavailable = <T>(): ServiceResult<T> => ({
-  state: "error",
-  code: "NOT_CONNECTED",
-  message:
-    "The introduction service is not connected. No request was saved and no contact details were shared.",
-});
 const preview = <T>(data: T): ServiceResult<T> => ({
   state: "success",
   data,
@@ -58,7 +52,10 @@ async function calculatePlacements(attendee: Attendee): Promise<ServiceResult<Pl
   }
 }
 
-export const sponsorServices: SponsorServices = {
+export const sponsorServices: Pick<
+  SponsorServices,
+  "getSponsorRecommendations" | "getFeaturedPlatinumSponsor" | "generateMatchExplanation"
+> = {
   async getSponsorRecommendations(attendeeId) {
     const result = await getPlacements(attendeeId);
     return result.state === "success"
@@ -86,33 +83,5 @@ export const sponsorServices: SponsorServices = {
           source: "synthetic-preview" as const,
         })
       : { state: "error", code: "NOT_FOUND", message: "No preview explanation available." };
-  },
-  async requestIntroduction(attendeeId, sponsorId, consentInput) {
-    if (!consentInput.authorized || consentInput.sponsorId !== sponsorId)
-      return {
-        state: "denied",
-        code: "CONSENT_REQUIRED",
-        message: "Explicit authorization for this sponsor is required.",
-      };
-    if (
-      !attendees.some((a) => a.id === attendeeId) ||
-      !sponsors.some((s) => s.id === sponsorId && s.approvalStatus === "approved")
-    )
-      return {
-        state: "denied",
-        code: "INELIGIBLE",
-        message: "This attendee or sponsor is not eligible.",
-      };
-    return unavailable();
-  },
-  async revokeSponsorConsent() {
-    return {
-      state: "error",
-      code: "NOT_CONNECTED",
-      message: "The consent service is not connected. This synthetic record has not changed.",
-    };
-  },
-  async getIntroductionHistory(attendeeId) {
-    return preview(previewHistory(attendeeId));
   },
 };

@@ -43,6 +43,7 @@ export interface ConsentInput {
   sponsorId: string;
   authorized: boolean;
   fields: ContactFields;
+  authorization?: symbol | undefined;
 }
 export interface Introduction {
   id: string;
@@ -54,7 +55,11 @@ export interface Introduction {
   synthetic: boolean;
 }
 export type ServiceResult<T> =
-  | { state: "success"; data: T; mode: "synthetic-preview" | "semantic" | "live" }
+  | {
+      state: "success";
+      data: T;
+      mode: "synthetic-preview" | "synthetic-local" | "semantic" | "live";
+    }
   | { state: "denied" | "error"; code: string; message: string };
 export type UIState<T> = { state: "idle" } | { state: "loading" } | ServiceResult<T>;
 export interface SponsorServices {

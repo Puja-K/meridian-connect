@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Link, Outlet, useRouterState } from "@tanstack/react-router";
 import {
   ArrowUpRight,
@@ -12,7 +13,6 @@ import {
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { useDemo } from "./context";
-import { previewHistory } from "./data";
 export function initials(name: string) {
   return name
     .split(" ")
@@ -20,9 +20,11 @@ export function initials(name: string) {
     .join("");
 }
 export function MeridianShell() {
-  const { attendee, enabled, setEnabled, reset } = useDemo();
+  const { attendee, enabled, setEnabled, reset, history } = useDemo();
+  const [resetFailed, setResetFailed] = useState(false);
+  const resetDemo = () => setResetFailed(!reset());
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const count = previewHistory(attendee.id).filter((i) => i.status !== "revoked").length;
+  const count = history.filter((i) => i.status !== "revoked").length;
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -78,7 +80,7 @@ export function MeridianShell() {
           <Button
             variant="ghost"
             size="sm"
-            onClick={reset}
+            onClick={resetDemo}
             className="w-full justify-start text-muted-foreground"
           >
             <RotateCcw />
@@ -108,6 +110,11 @@ export function MeridianShell() {
           </div>
         </header>
         <main className="page-content">
+          {resetFailed && (
+            <p role="alert" className="notice mb-6">
+              Browser storage is unavailable. Demo history could not be reset.
+            </p>
+          )}
           <Outlet />
         </main>
         <div className="px-5 pb-4 flex flex-wrap items-center justify-center gap-4 text-xs min-[901px]:hidden">
@@ -119,7 +126,7 @@ export function MeridianShell() {
               aria-label="Personalized discovery mobile"
             />
           </label>
-          <Button variant="ghost" size="sm" onClick={reset}>
+          <Button variant="ghost" size="sm" onClick={resetDemo}>
             <RotateCcw />
             Reset demo
           </Button>

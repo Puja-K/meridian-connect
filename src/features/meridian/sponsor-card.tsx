@@ -42,11 +42,13 @@ export function SponsorCard({
   explanation,
   onIntroduce,
   rank,
+  introductionsEnabled = true,
 }: {
   sponsor: Sponsor;
   explanation?: string;
   onIntroduce: (sponsor: Sponsor) => void;
   rank?: number;
+  introductionsEnabled?: boolean;
 }) {
   return (
     <article className="sponsor-card">
@@ -91,7 +93,7 @@ export function SponsorCard({
         variant="outline"
         className="w-full justify-between text-primary"
         onClick={() => onIntroduce(sponsor)}
-        disabled={sponsor.approvalStatus !== "approved"}
+        disabled={!introductionsEnabled || sponsor.approvalStatus !== "approved"}
       >
         Request introduction
         <ArrowRight />

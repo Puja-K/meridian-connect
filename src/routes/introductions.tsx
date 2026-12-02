@@ -10,8 +10,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useDemo } from "@/features/meridian/context";
-import { previewHistory, sponsors } from "@/features/meridian/data";
-import { sponsorServices } from "@/features/meridian/services";
+import { sponsors } from "@/features/meridian/data";
 import { SponsorMark } from "@/features/meridian/sponsor-card";
 import { AttendeeProfile } from "@/features/meridian/attendee-profile";
 import { PageFooter } from "@/features/meridian/shell";
@@ -41,8 +40,8 @@ function Introductions() {
   return <IntroductionHistory key={`${attendee.id}-${resetVersion}`} />;
 }
 function IntroductionHistory() {
-  const { attendee } = useDemo();
-  const history = previewHistory(attendee.id);
+  const { attendee, history } = useDemo();
+  const active = history.filter(({ status }) => status !== "revoked").length;
   return (
     <>
       <div className="page-heading">
@@ -59,10 +58,15 @@ function IntroductionHistory() {
       </div>
       <AttendeeProfile />
       <div className="notice mt-6">
-        <strong>Synthetic history.</strong> These are preloaded example records, not saved requests.
-        No contact details have actually been shared. Introduction and revocation services are not
-        connected.
+        <strong>Browser-local demo history.</strong> No sponsor receives contact details or
+        messages. Revocation ends the saved authorization for future use and keeps the request in
+        history.
       </div>
+      {!!history.length && (
+        <p className="section-note mt-4">
+          {active} active {active === 1 ? "request" : "requests"}
+        </p>
+      )}
       <div className="history-list">
         {history.map((i) => (
           <HistoryItem key={i.id} introduction={i} />
@@ -71,10 +75,8 @@ function IntroductionHistory() {
       {!history.length && (
         <div className="empty-state">
           <Handshake className="mx-auto text-primary mb-5" size={35} />
-          <h2 className="section-title">No introduction previews yet</h2>
-          <p className="section-note mb-6">
-            There are no preloaded example requests for {attendee.name}.
-          </p>
+          <h2 className="section-title">No introduction requests yet</h2>
+          <p className="section-note mb-6">There are no saved demo requests for {attendee.name}.</p>
           <Button asChild>
             <Link to="/">
               Discover sponsors
@@ -92,6 +94,7 @@ function IntroductionHistory() {
   );
 }
 function HistoryItem({ introduction }: { introduction: Introduction }) {
+  const { introductions } = useDemo();
   const [result, setResult] = useState<UIState<Introduction>>({ state: "idle" });
   const sponsor = sponsors.find((s) => s.id === introduction.sponsorId);
   if (!sponsor) return null;
@@ -99,7 +102,7 @@ function HistoryItem({ introduction }: { introduction: Introduction }) {
     setResult({ state: "loading" });
     try {
       setResult(
-        await sponsorServices.revokeSponsorConsent(introduction.attendeeId, introduction.sponsorId),
+        await introductions.revokeSponsorConsent(introduction.attendeeId, introduction.sponsorId),
       );
     } catch {
       setResult({
@@ -116,7 +119,7 @@ function HistoryItem({ introduction }: { introduction: Introduction }) {
         <div>
           <h2 className="section-title">{sponsor.name}</h2>
           <div className="section-note">
-            Example request ·{" "}
+            Saved demo request ·{" "}
             {new Date(introduction.requestedAt).toLocaleDateString("en-US", {
               month: "short",
               day: "numeric",
@@ -127,19 +130,15 @@ function HistoryItem({ introduction }: { introduction: Introduction }) {
         </div>
         <span className={`tier status ${introduction.status === "requested" ? "Gold" : ""}`}>
           <CircleDot size={10} />
-          {introduction.status === "requested"
-            ? "Requested"
-            : introduction.status === "accepted"
-              ? "Accepted"
-              : "Consent revoked"}
+          {introduction.status === "revoked" ? "Consent revoked" : "Demo request saved"}
         </span>
       </div>
       <div className="history-bottom">
         <div className="text-xs text-muted-foreground leading-relaxed">
           <span className="font-medium text-foreground">
             {introduction.status === "revoked"
-              ? "Previously authorized fields (example)"
-              : "Authorized fields (example)"}
+              ? "Previously authorized demo fields"
+              : "Authorized demo fields"}
           </span>
           <div>Name · Email address · Role · Company</div>
         </div>
@@ -156,7 +155,7 @@ function HistoryItem({ introduction }: { introduction: Introduction }) {
         )}
       </div>
       <details className="mt-4 text-xs text-muted-foreground">
-        <summary className="cursor-pointer">View exact example contact fields</summary>
+        <summary className="cursor-pointer">View demo contact fields</summary>
         <dl className="contact-fields mt-3">
           <dt>Full name</dt>
           <dd>{introduction.sharedFields.name}</dd>
