@@ -29,8 +29,12 @@ use the editor.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
 
+## Standalone prototype integration decision
+
+The project owner approved direct OpenAI calls for Milestone 3 match explanations in the standalone TanStack Start prototype. This exception to the gateway guidance above applies only to the match explanation server function. Read `OPENAI_API_KEY` from the server process environment and keep it out of browser code, public environment variables, and source control. Other Lovable-managed integrations and restrictions continue to apply.
+
 ## Frontend architecture
 - Keep typed synthetic fixtures and service contracts in `src/features/meridian`. Failed or denied introduction writes leave history unchanged.
 - Keep attendee selection and demo controls in the shared provider. Store synthetic introduction and consent history in the versioned browser-local store.
 - Use separate content routes for discovery, directory, and introduction history; the root shell renders their outlet and each route owns its metadata.
-- Keep sponsor placement logic deterministic and scoped to synthetic profiles. Tests protect tier-independent organic positions and distinct eligible featured placements. Generate OpenAI embeddings only through the local Milestone 1 script. Application runtime model calls belong on Lovable’s gateway.
+- Keep sponsor placement logic deterministic and scoped to synthetic profiles. Tests protect tier-independent organic positions and distinct eligible featured placements. Generate OpenAI embeddings only through the local Milestone 1 script.

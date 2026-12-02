@@ -25,13 +25,20 @@ export interface Sponsor {
 export interface Recommendation {
   sponsorId: string;
   similarity: number;
-  explanation: string;
+  explanation: MatchExplanation;
+}
+export interface ExplanationEvidence {
+  evidenceId: string;
+  text: string;
 }
 export interface MatchExplanation {
   attendeeId: string;
   sponsorId: string;
-  text: string;
-  source: "synthetic-preview" | "matching-engine";
+  summary: string;
+  matchedNeeds: ExplanationEvidence[];
+  relevantCapabilities: ExplanationEvidence[];
+  evidenceIds: string[];
+  source: "llm" | "deterministic-fallback";
 }
 export interface ContactFields {
   name: string;

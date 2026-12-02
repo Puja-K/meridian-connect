@@ -288,14 +288,16 @@ describe("Semantic discovery services", () => {
       expect(result).toMatchObject({ state: "error", code: "NOT_FOUND" });
   });
 
-  it("labels explanation text as a deterministic preview", async () => {
+  it("labels the immediate recommendation explanation as a deterministic fallback", async () => {
     const organic = await sponsorServices.getSponsorRecommendations("a1");
     if (organic.state !== "success" || !organic.data[0])
       throw new Error("Expected a recommendation");
     const { sponsorId, explanation } = organic.data[0];
-    expect(await sponsorServices.generateMatchExplanation("a1", sponsorId)).toMatchObject({
-      state: "success",
-      data: { text: explanation, source: "synthetic-preview" },
+    expect(explanation).toMatchObject({
+      attendeeId: "a1",
+      sponsorId,
+      source: "deterministic-fallback",
+      evidenceIds: expect.any(Array),
     });
   });
 });
