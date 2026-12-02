@@ -33,4 +33,4 @@ use the editor.
 - Keep typed synthetic fixtures and service contracts in `src/features/meridian`; unavailable write services must never mutate history or simulate persistence, so Codex can replace the boundary safely.
 - Keep attendee selection and demo controls in a shared in-memory provider; route changes preserve review context without introducing storage or a backend.
 - Use separate content routes for discovery, directory, and introduction history; the root shell renders their outlet and each route owns its metadata.
-- Keep sponsor placements as hand-authored preview fixtures, not a production matching engine; tests protect tier-independent organic positions and distinct eligible featured placements.
+- Keep sponsor placement logic deterministic and scoped to synthetic profiles. Tests protect tier-independent organic positions and distinct eligible featured placements. Generate OpenAI embeddings only through the local Milestone 1 script. Application runtime model calls belong on Lovable’s gateway.

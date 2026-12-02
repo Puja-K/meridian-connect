@@ -11,6 +11,8 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "test": "vitest run",
+    "embeddings:generate": "node --experimental-strip-types scripts/generate-embeddings.ts",
+    "embeddings:check": "node --experimental-strip-types scripts/generate-embeddings.ts --check",
     "test:watch": "vitest"
   },
   "overrides": {

@@ -1,12 +1,21 @@
 import { describe, it, expect } from "vitest";
+import { attendees, sponsors, previewHistory, contactFields } from "@/features/meridian/data";
 import {
-  attendees,
-  sponsors,
-  previewRecommendations,
-  previewFeatured,
-  previewHistory,
-  contactFields,
-} from "@/features/meridian/data";
+  attendeeEmbeddingText,
+  embeddingInputs,
+  EMBEDDING_DIMENSIONS,
+  EMBEDDING_MODEL,
+  EMBEDDING_SCHEMA_VERSION,
+  textFingerprint,
+} from "@/features/meridian/embedding-profiles";
+import embeddings from "@/features/meridian/embeddings.json";
+import {
+  cosineSimilarity,
+  MIN_FEATURED_SIMILARITY,
+  rankSponsors,
+  validateEmbeddingFixture,
+} from "@/features/meridian/matching";
+import relevance from "./meridian-relevance.json";
 import { sponsorServices } from "@/features/meridian/services";
 function firstAttendee() {
   const attendee = attendees[0];
@@ -26,30 +35,6 @@ describe("Synthetic product constraints", () => {
     expect(sponsors).toHaveLength(6);
     for (const tier of ["Platinum", "Gold", "Silver"])
       expect(sponsors.filter((s) => s.tier === tier)).toHaveLength(2);
-  });
-  it("keeps one Platinum in the organic top three while featuring the other", () => {
-    expect(previewRecommendations("a1").map((r) => r.sponsorId)).toEqual(["s1", "s3", "s4"]);
-    expect(previewFeatured("a1")?.sponsorId).toBe("s2");
-    expect(sponsors.find((s) => s.id === "s1")?.tier).toBe("Platinum");
-  });
-  it("does not order organic previews by sponsorship tier", () => {
-    expect(previewRecommendations("a5").map((r) => r.sponsorId)).toEqual(["s6", "s1", "s3"]);
-    expect(sponsors.find((s) => s.id === "s6")?.tier).toBe("Silver");
-  });
-  it("features only approved eligible Platinum sponsors outside the organic three, without duplicates", () => {
-    for (const a of attendees) {
-      const organic = previewRecommendations(a.id);
-      expect(organic).toHaveLength(3);
-      expect(new Set(organic.map((r) => r.sponsorId)).size).toBe(3);
-      const featured = previewFeatured(a.id);
-      if (featured) {
-        expect(organic.some((r) => r.sponsorId === featured.sponsorId)).toBe(false);
-        const sponsor = sponsors.find((s) => s.id === featured.sponsorId);
-        expect(sponsor?.tier).toBe("Platinum");
-        expect(sponsor?.featuredEligible).toBe(true);
-        expect(sponsor?.approvalStatus).toBe("approved");
-      }
-    }
   });
   it("denies introduction without explicit sponsor authorization", async () => {
     const a = firstAttendee();
@@ -95,6 +80,208 @@ describe("Synthetic product constraints", () => {
       email: "alex.morgan@northstar.example",
       role: "VP of Engineering",
       company: "Northstar Financial",
+    });
+  });
+});
+
+const inputs = embeddingInputs(attendees, sponsors);
+
+describe("Precomputed OpenAI embeddings", () => {
+  it("covers all 12 attendees and six sponsors with valid 1536-dimensional vectors", () => {
+    expect(validateEmbeddingFixture(embeddings, inputs).size).toBe(18);
+  });
+
+  it("omits attendee contact fields while including declared interests and needs", () => {
+    for (const attendee of attendees) {
+      const input = attendeeEmbeddingText(attendee);
+      for (const field of [attendee.name, attendee.email, attendee.company]) {
+        expect(input).not.toContain(field);
+      }
+      for (const field of [
+        ...attendee.interests,
+        ...attendee.needs,
+        attendee.role,
+        attendee.industry,
+      ]) {
+        expect(input).toContain(field);
+      }
+    }
+  });
+
+  it("rejects stale vectors when the embedding text changes", () => {
+    const changed = inputs.map((input) =>
+      input.id === "a1" ? { ...input, text: input.text + "\nChanged need" } : input,
+    );
+    expect(() => validateEmbeddingFixture(embeddings, changed)).toThrow(
+      "Stale embedding for profile a1",
+    );
+  });
+
+  it("rejects missing fixtures, unknown models, schema versions, and dimensions", () => {
+    expect(() => validateEmbeddingFixture(null, inputs)).toThrow("embeddings are missing");
+    for (const change of [{ model: "another-model" }, { schemaVersion: 0 }, { dimensions: 2 }]) {
+      expect(() => validateEmbeddingFixture({ ...embeddings, ...change }, inputs)).toThrow();
+    }
+  });
+
+  it("rejects incomplete, duplicate or extra profile IDs", () => {
+    const profiles = embeddings.profiles;
+    for (const updated of [
+      profiles.slice(1),
+      [...profiles, profiles[0]],
+      [...profiles, { ...profiles[0], id: "extra" }],
+    ]) {
+      expect(() =>
+        validateEmbeddingFixture({ ...embeddings, profiles: updated }, inputs),
+      ).toThrow();
+    }
+  });
+
+  it("rejects bad vector lengths, nonfinite values and zero vectors", () => {
+    const text = "Explicit fixture validation test input";
+    for (const vector of [[1, 0], Array(EMBEDDING_DIMENSIONS).fill(0), [NaN], [Infinity]]) {
+      const fixture = {
+        schemaVersion: EMBEDDING_SCHEMA_VERSION,
+        model: EMBEDDING_MODEL,
+        dimensions: EMBEDDING_DIMENSIONS,
+        profiles: [{ id: "test-profile", fingerprint: textFingerprint(text), vector }],
+      };
+      expect(() => validateEmbeddingFixture(fixture, [{ id: "test-profile", text }])).toThrow();
+    }
+  });
+
+  it("recovers the manually labeled relevant sponsors in the organic top three", () => {
+    const vectors = validateEmbeddingFixture(embeddings, inputs);
+    for (const [attendeeId, labels] of Object.entries(relevance)) {
+      const { organic } = rankSponsors(attendeeId, sponsors, vectors);
+      expect(organic.map(({ sponsorId }) => sponsorId)).toEqual(
+        expect.arrayContaining(Object.keys(labels)),
+      );
+    }
+  });
+});
+
+describe("Matcher with deterministic test vectors", () => {
+  // Small hand-authored vectors for arithmetic and placement tests only.
+  const vectors = new Map([
+    ["a1", [1, 0]],
+    ["s1", [1, 0]],
+    ["s2", [3, 4]],
+    ["s3", [3, 1]],
+    ["s4", [3, 1]],
+    ["s5", [1, 2]],
+    ["s6", [0, 1]],
+  ]);
+
+  it("computes known cosine similarities", () => {
+    expect(cosineSimilarity([1, 0], [3, 4])).toBeCloseTo(0.6);
+    expect(cosineSimilarity([1, 0], [0, 1])).toBe(0);
+    expect(cosineSimilarity([1, 0], [-1, 0])).toBe(-1);
+    expect(cosineSimilarity([1, 1], [2, 2])).toBeCloseTo(1);
+  });
+
+  it("rejects empty, mismatched, zero and nonfinite vectors", () => {
+    expect(() => cosineSimilarity([], [])).toThrow();
+    expect(() => cosineSimilarity([1, 0], [1])).toThrow();
+    expect(() => cosineSimilarity([1, 0], [0, 0])).toThrow();
+    expect(() => cosineSimilarity([1, 0], [Infinity, 0])).toThrow();
+    expect(() => cosineSimilarity([NaN, 0], [1, 0])).toThrow();
+  });
+
+  it("sorts by similarity, breaks ties by ID, and keeps relevant Platinum organic", () => {
+    const { organic, featured } = rankSponsors("a1", [...sponsors].reverse(), vectors);
+    expect(organic.map(({ sponsorId }) => sponsorId)).toEqual(["s1", "s3", "s4"]);
+    expect(organic[0]?.similarity).toBe(1);
+    expect(featured?.sponsorId).toBe("s2");
+    expect(organic.some(({ sponsorId }) => sponsorId === featured?.sponsorId)).toBe(false);
+  });
+
+  it("ignores tier and featured eligibility in the organic ranking", () => {
+    const changed = sponsors.map((sponsor) => ({
+      ...sponsor,
+      tier: "Silver" as const,
+      featuredEligible: !sponsor.featuredEligible,
+    }));
+    expect(rankSponsors("a1", changed, vectors).organic).toEqual(
+      rankSponsors("a1", sponsors, vectors).organic,
+    );
+    expect(rankSponsors("a1", changed, vectors).featured).toBeNull();
+  });
+
+  it("excludes unapproved sponsors from all placements", () => {
+    const changed = sponsors.map((sponsor) =>
+      sponsor.tier === "Platinum" ? { ...sponsor, approvalStatus: "pending" as const } : sponsor,
+    );
+    const { ranked, featured } = rankSponsors("a1", changed, vectors);
+    expect(ranked.map(({ sponsorId }) => sponsorId)).toEqual(["s3", "s4", "s5", "s6"]);
+    expect(featured).toBeNull();
+  });
+
+  it("chooses the highest-scoring eligible Platinum outside the top three", () => {
+    const changed = sponsors.map((sponsor) =>
+      sponsor.id === "s5"
+        ? { ...sponsor, tier: "Platinum" as const, featuredEligible: true }
+        : sponsor,
+    );
+    const changedVectors = new Map(vectors).set("s5", [3, 5]);
+    expect(rankSponsors("a1", changed, changedVectors).featured?.sponsorId).toBe("s2");
+    const ineligible = changed.map((sponsor) =>
+      sponsor.id === "s2" ? { ...sponsor, featuredEligible: false } : sponsor,
+    );
+    expect(rankSponsors("a1", ineligible, changedVectors).featured?.sponsorId).toBe("s5");
+  });
+
+  it("returns no featured sponsor when the only candidate falls below the minimum", () => {
+    const lowRelevance = new Map(vectors).set("s2", [1, 2]);
+    expect(cosineSimilarity([1, 0], [1, 2])).toBeLessThan(MIN_FEATURED_SIMILARITY);
+    expect(rankSponsors("a1", sponsors, lowRelevance).featured).toBeNull();
+  });
+});
+
+describe("Semantic discovery services", () => {
+  it("returns stable organic rankings and distinct featured placements for every attendee", async () => {
+    for (const { id } of attendees) {
+      const organic = await sponsorServices.getSponsorRecommendations(id);
+      const featured = await sponsorServices.getFeaturedPlatinumSponsor(id);
+      expect(await sponsorServices.getSponsorRecommendations(id)).toEqual(organic);
+      expect(await sponsorServices.getFeaturedPlatinumSponsor(id)).toEqual(featured);
+      expect(organic).toMatchObject({ state: "success", mode: "semantic" });
+      expect(featured).toMatchObject({ state: "success", mode: "semantic" });
+      if (organic.state !== "success" || featured.state !== "success")
+        throw new Error("Expected placements");
+      expect(organic.data).toHaveLength(3);
+      expect(new Set(organic.data.map(({ sponsorId }) => sponsorId)).size).toBe(3);
+      if (featured.data) {
+        const { sponsorId, similarity } = featured.data;
+        expect(organic.data.every((match) => match.sponsorId !== sponsorId)).toBe(true);
+        expect(similarity).toBeGreaterThanOrEqual(MIN_FEATURED_SIMILARITY);
+        expect(sponsors.find((sponsor) => sponsor.id === sponsorId)).toMatchObject({
+          tier: "Platinum",
+          approvalStatus: "approved",
+          featuredEligible: true,
+        });
+      }
+    }
+  });
+
+  it("returns the same not-found error across discovery reads for an unknown attendee", async () => {
+    const results = await Promise.all([
+      sponsorServices.getSponsorRecommendations("unknown"),
+      sponsorServices.getFeaturedPlatinumSponsor("unknown"),
+      sponsorServices.generateMatchExplanation("unknown", "s1"),
+    ]);
+    for (const result of results)
+      expect(result).toMatchObject({ state: "error", code: "NOT_FOUND" });
+  });
+
+  it("labels explanation text as a deterministic preview", async () => {
+    const organic = await sponsorServices.getSponsorRecommendations("a1");
+    if (organic.state !== "success" || !organic.data[0])
+      throw new Error("Expected a recommendation");
+    const { sponsorId, explanation } = organic.data[0];
+    expect(await sponsorServices.generateMatchExplanation("a1", sponsorId)).toMatchObject({
+      state: "success",
+      data: { text: explanation, source: "synthetic-preview" },
     });
   });
 });

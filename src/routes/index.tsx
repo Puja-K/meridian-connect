@@ -1,9 +1,11 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { Compass, ShieldCheck, SlidersHorizontal, Sparkles } from "lucide-react";
+import { Compass, ShieldCheck, SlidersHorizontal } from "lucide-react";
 import { AttendeeProfile } from "@/features/meridian/attendee-profile";
 import { useDemo } from "@/features/meridian/context";
-import { sponsors, previewRecommendations, previewFeatured } from "@/features/meridian/data";
+import { sponsors } from "@/features/meridian/data";
+import { sponsorServices } from "@/features/meridian/services";
 import { SponsorCard, FeaturedSponsor } from "@/features/meridian/sponsor-card";
 import { IntroductionReview } from "@/features/meridian/introduction-review";
 import { PageFooter } from "@/features/meridian/shell";
@@ -17,7 +19,7 @@ export const Route = createFileRoute("/")({
       {
         name: "description",
         content:
-          "Explore three curated organic sponsor previews and a separate featured Platinum sponsor at Meridian Technology Summit.",
+          "Discover sponsors ranked by relevance to your attendee profile at Meridian Technology Summit.",
       },
       { property: "og:title", content: "Discover sponsors | Meridian Connect" },
       {
@@ -32,14 +34,6 @@ export const Route = createFileRoute("/")({
 });
 function Index() {
   const { attendee, enabled, resetVersion } = useDemo();
-  return <Discovery key={`${attendee.id}-${enabled}-${resetVersion}`} />;
-}
-function Discovery() {
-  const { attendee, enabled } = useDemo();
-  const [selected, setSelected] = useState<Sponsor | null>(null);
-  const organic = previewRecommendations(attendee.id);
-  const featured = previewFeatured(attendee.id);
-  const featuredSponsor = sponsors.find((s) => s.id === featured?.sponsorId);
   if (!enabled)
     return (
       <>
@@ -49,6 +43,27 @@ function Discovery() {
         <DirectoryView />
       </>
     );
+  return <Discovery key={`${attendee.id}-${resetVersion}`} />;
+}
+function Discovery() {
+  const { attendee } = useDemo();
+  const [selected, setSelected] = useState<Sponsor | null>(null);
+  const { data, isPending, isError } = useQuery({
+    queryKey: ["sponsor-placements", attendee.id],
+    queryFn: () =>
+      Promise.all([
+        sponsorServices.getSponsorRecommendations(attendee.id),
+        sponsorServices.getFeaturedPlatinumSponsor(attendee.id),
+      ]),
+    staleTime: Infinity,
+  });
+  const [organicResult, featuredResult] = data ?? [];
+  const organic = organicResult?.state === "success" ? organicResult.data : [];
+  const featured = featuredResult?.state === "success" ? featuredResult.data : null;
+  const featuredSponsor = sponsors.find((s) => s.id === featured?.sponsorId);
+  const placementError = [organicResult, featuredResult].find(
+    (result) => result !== undefined && result.state !== "success",
+  );
   return (
     <>
       <div className="page-heading">
@@ -65,39 +80,54 @@ function Discovery() {
         </div>
       </div>
       <AttendeeProfile />
-      <section aria-label="Organic sponsor recommendations">
-        <div className="recommendation-heading">
-          <div>
-            <h2 className="section-title">
-              Recommended for you{" "}
-              <span className="text-muted-foreground font-normal text-sm ml-2">
-                {organic.length}
-              </span>
-            </h2>
-            <div className="section-note">
-              Curated previews based on your interests and business needs.
+      {isPending && (
+        <p role="status" className="notice">
+          Finding sponsor recommendations…
+        </p>
+      )}
+      {(isError || placementError) && (
+        <div role="alert" className="notice">
+          {placementError?.message ?? "Personalized recommendations are unavailable."}{" "}
+          <Link to="/directory" className="underline">
+            Open the sponsor directory
+          </Link>
+        </div>
+      )}
+      {organicResult?.state === "success" && (
+        <section aria-label="Organic sponsor recommendations">
+          <div className="recommendation-heading">
+            <div>
+              <h2 className="section-title">
+                Recommended for you{" "}
+                <span className="text-muted-foreground font-normal text-sm ml-2">
+                  {organic.length}
+                </span>
+              </h2>
+              <div className="section-note">
+                Ranked by similarity to your interests and business needs.
+              </div>
             </div>
+            <span className="relevance-note">
+              <SlidersHorizontal size={13} />
+              Relevance first. Sponsorship independent.
+            </span>
           </div>
-          <span className="relevance-note">
-            <SlidersHorizontal size={13} />
-            Relevance first. Sponsorship independent.
-          </span>
-        </div>
-        <div className="sponsor-grid">
-          {organic.map((r, index) => {
-            const sponsor = sponsors.find((s) => s.id === r.sponsorId);
-            return sponsor ? (
-              <SponsorCard
-                key={sponsor.id}
-                sponsor={sponsor}
-                explanation={r.explanation}
-                rank={index + 1}
-                onIntroduce={setSelected}
-              />
-            ) : null;
-          })}
-        </div>
-      </section>
+          <div className="sponsor-grid">
+            {organic.map((r, index) => {
+              const sponsor = sponsors.find((s) => s.id === r.sponsorId);
+              return sponsor ? (
+                <SponsorCard
+                  key={sponsor.id}
+                  sponsor={sponsor}
+                  explanation={r.explanation}
+                  rank={index + 1}
+                  onIntroduce={setSelected}
+                />
+              ) : null;
+            })}
+          </div>
+        </section>
+      )}
       {featured && featuredSponsor && (
         <FeaturedSponsor
           sponsor={featuredSponsor}
@@ -111,10 +141,6 @@ function Discovery() {
           Your details stay yours. Contact information is only proposed for sharing with your
           explicit consent.
         </span>
-      </div>
-      <div className="flex items-center justify-center gap-1.5 mt-3 text-[10px] text-muted-foreground">
-        <Sparkles size={11} />
-        Hand-authored preview matches · Matching and introduction services not connected
       </div>
       <PageFooter />
       {selected && <IntroductionReview sponsor={selected} onClose={() => setSelected(null)} />}

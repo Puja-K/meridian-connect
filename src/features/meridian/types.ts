@@ -24,6 +24,7 @@ export interface Sponsor {
 }
 export interface Recommendation {
   sponsorId: string;
+  similarity: number;
   explanation: string;
 }
 export interface MatchExplanation {
@@ -53,7 +54,7 @@ export interface Introduction {
   synthetic: boolean;
 }
 export type ServiceResult<T> =
-  | { state: "success"; data: T; mode: "synthetic-preview" | "live" }
+  | { state: "success"; data: T; mode: "synthetic-preview" | "semantic" | "live" }
   | { state: "denied" | "error"; code: string; message: string };
 export type UIState<T> = { state: "idle" } | { state: "loading" } | ServiceResult<T>;
 export interface SponsorServices {

@@ -1,4 +1,4 @@
-import type { Attendee, Sponsor, Recommendation, Introduction } from "./types";
+import type { Attendee, Sponsor, Introduction } from "./types.ts";
 export const attendees: Attendee[] = [
   {
     id: "a1",
@@ -210,47 +210,6 @@ export const sponsors: Sponsor[] = [
     mark: "cloud",
   },
 ];
-// Hand-authored assessment fixtures, not a matching or ranking algorithm.
-const fixtureOrders: Record<string, string[]> = {
-  a1: ["s1", "s3", "s4"],
-  a2: ["s2", "s4", "s3"],
-  a3: ["s1", "s5", "s6"],
-  a4: ["s3", "s5", "s4"],
-  a5: ["s6", "s1", "s3"],
-  a6: ["s3", "s1", "s4"],
-  a7: ["s2", "s4", "s5"],
-  a8: ["s5", "s4", "s6"],
-  a9: ["s1", "s3", "s6"],
-  a10: ["s2", "s4", "s6"],
-  a11: ["s5", "s3", "s4"],
-  a12: ["s6", "s1", "s4"],
-};
-const explanations: Record<string, string> = {
-  s1: "Your focus on scalable cloud infrastructure aligns with Stackline’s managed platform and cost optimization capabilities.",
-  s2: "Nexora’s enterprise AI and data capabilities align with your interest in bringing intelligence into business workflows.",
-  s3: "Sentinel’s security and governance capabilities address your need to protect data and meet compliance requirements.",
-  s4: "Dataloom’s connected data platform supports your need for reliable data workflows and clearer operational insights.",
-  s5: "Relayworks’ workflow automation supports your goal of reducing manual work and connecting business processes.",
-  s6: "Cloudhaven’s developer tools support your need for more reliable infrastructure and streamlined delivery.",
-};
-export function previewRecommendations(attendeeId: string): Recommendation[] {
-  return (fixtureOrders[attendeeId] ?? []).map((sponsorId) => ({
-    sponsorId,
-    explanation: explanations[sponsorId] ?? "",
-  }));
-}
-export function previewFeatured(attendeeId: string): Recommendation | null {
-  const organic = previewRecommendations(attendeeId);
-  if (!organic.length) return null;
-  const sponsor = sponsors.find(
-    (s) =>
-      s.tier === "Platinum" &&
-      s.approvalStatus === "approved" &&
-      s.featuredEligible &&
-      !organic.some((r) => r.sponsorId === s.id),
-  );
-  return sponsor ? { sponsorId: sponsor.id, explanation: explanations[sponsor.id] ?? "" } : null;
-}
 export function contactFields(attendee: Attendee) {
   return {
     name: attendee.name,

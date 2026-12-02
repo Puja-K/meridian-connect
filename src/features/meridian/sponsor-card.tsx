@@ -75,7 +75,7 @@ export function SponsorCard({
         <div className="match-explanation">
           <div className="match-label">
             <Sparkles size={13} />
-            Why this connection
+            Why this connection · Preview explanation
           </div>
           <p className="match-text">{explanation}</p>
         </div>
@@ -127,7 +127,7 @@ export function FeaturedSponsor({
             <h3 className="sponsor-name">{sponsor.name}</h3>
             <TierBadge sponsor={sponsor} />
           </div>
-          <p className="featured-copy">{explanation}</p>
+          <p className="featured-copy">Preview explanation · {explanation}</p>
           <div className="approved-label">
             <BadgeCheck size={12} />
             Approved capabilities

@@ -1,0 +1,16 @@
+{
+  "a2": { "s2": "Enterprise analytics for care teams", "s4": "Integrate fragmented clinical data" },
+  "a3": {
+    "s1": "Scale cloud infrastructure for seasonal traffic",
+    "s5": "Automate fulfillment workflows"
+  },
+  "a6": { "s3": "Improve cloud governance and strengthen access controls" },
+  "a8": {
+    "s4": "Surface delivery performance with real-time analytics",
+    "s5": "Automate shipment exception workflows"
+  },
+  "a12": {
+    "s1": "Control cloud infrastructure costs",
+    "s6": "Reduce deployment lead times with automation"
+  }
+}
