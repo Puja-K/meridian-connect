@@ -3,11 +3,17 @@ import { useQuery } from "@tanstack/react-query";
 import { Check, CircleDot, Inbox, ShieldCheck, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { useDemo } from "@/features/meridian/context";
 import { sponsors } from "@/features/meridian/data";
 import { OPPORTUNITY_REVISION } from "@/features/meridian/explanation-evidence";
 import { PageFooter } from "@/features/meridian/shell";
-import { introductionStatus, type SponsorInboxRequest } from "@/features/meridian/types";
+import {
+  introductionStatus,
+  sponsorRelevanceRatings,
+  type SponsorInboxRequest,
+  type SponsorRelevanceRating,
+} from "@/features/meridian/types";
 
 export const Route = createFileRoute("/sponsor-inbox")({
   head: () => ({
@@ -35,6 +41,12 @@ function SponsorInbox() {
     ["Accepted introductions", inbox.filter((r) => r.disposition === "accepted").length],
     ["Declined introductions", inbox.filter((r) => r.disposition === "declined").length],
   ] as const;
+  const ratings = inbox.flatMap((request) =>
+    request.consent === "active" && request.relevanceFeedback
+      ? [request.relevanceFeedback.rating]
+      : [],
+  );
+  const highlyRelevant = ratings.filter((rating) => rating === "high").length;
 
   return (
     <>
@@ -70,7 +82,10 @@ function SponsorInbox() {
         </p>
       </div>
       {sponsorId && (
-        <dl className="mt-5 grid gap-3 sm:grid-cols-3" aria-label="Introduction summary">
+        <dl
+          className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4"
+          aria-label="Introduction summary"
+        >
           {metrics.map(([label, count]) => (
             <div
               key={label}
@@ -82,6 +97,24 @@ function SponsorInbox() {
               </dd>
             </div>
           ))}
+          <div className="rounded-lg border border-border bg-card px-4 py-3">
+            <dt className="text-sm font-semibold">Highly relevant matches</dt>
+            <dd className="mt-1">
+              {ratings.length ? (
+                <>
+                  <p className="font-display font-semibold tabular-nums text-primary">
+                    {highlyRelevant} of {ratings.length} rated{" "}
+                    {ratings.length === 1 ? "introduction" : "introductions"}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    Rated highly relevant by this sponsor.
+                  </p>
+                </>
+              ) : (
+                <p className="text-sm text-muted-foreground">No feedback yet.</p>
+              )}
+            </dd>
+          </div>
         </dl>
       )}
       {inbox.length > 0 ? (
@@ -179,9 +212,72 @@ function RequestCard({ request }: { request: SponsorInboxRequest }) {
               </Button>
             </div>
           )}
+          <RelevanceFeedback request={request} />
         </>
       )}
     </article>
+  );
+}
+
+const ratingLabels: Record<SponsorRelevanceRating, string> = {
+  high: "Highly relevant",
+  somewhat: "Somewhat relevant",
+  low: "Not relevant",
+};
+
+function RelevanceFeedback({
+  request,
+}: {
+  request: Extract<SponsorInboxRequest, { consent: "active" }>;
+}) {
+  const { sponsorInbox } = useDemo();
+  const [result, setResult] = useState<{ saved: boolean; message: string }>();
+  const questionId = `${request.id}-relevance`;
+
+  async function saveRating(rating: SponsorRelevanceRating) {
+    const result = await sponsorInbox.saveRelevanceFeedback(request.id, rating);
+    setResult(
+      result.state === "success"
+        ? { saved: true, message: "Feedback saved." }
+        : { saved: false, message: result.message },
+    );
+  }
+
+  return (
+    <div className="mt-5 border-t border-border pt-4">
+      <h3 id={questionId} className="text-sm font-semibold">
+        How relevant is this introduction to your business?
+      </h3>
+      <RadioGroup
+        aria-labelledby={questionId}
+        value={request.relevanceFeedback?.rating ?? ""}
+        onValueChange={(value: SponsorRelevanceRating) => void saveRating(value)}
+        className="mt-2 flex flex-wrap"
+      >
+        {sponsorRelevanceRatings.map((rating) => {
+          const id = `${questionId}-${rating}`;
+          const selected = request.relevanceFeedback?.rating === rating;
+          return (
+            <label
+              key={rating}
+              htmlFor={id}
+              className={`flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm ${selected ? "border-primary bg-accent" : "border-border"}`}
+            >
+              <RadioGroupItem id={id} value={rating} />
+              {ratingLabels[rating]}
+            </label>
+          );
+        })}
+      </RadioGroup>
+      <p role="status" className="text-xs text-muted-foreground">
+        {result?.saved && <span className="mt-2 block">{result.message}</span>}
+      </p>
+      {result && !result.saved && (
+        <p role="alert" className="notice error mt-2">
+          {result.message}
+        </p>
+      )}
+    </div>
   );
 }
 

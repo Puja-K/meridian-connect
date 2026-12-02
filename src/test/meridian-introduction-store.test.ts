@@ -108,7 +108,7 @@ describe("Browser-local introduction service", () => {
     });
     if (result.state !== "success") throw new Error(result.message);
     expect(stored()).toEqual({
-      version: 2,
+      version: 3,
       requests: [
         {
           id: result.data.id,
@@ -247,7 +247,7 @@ describe("Browser-local introduction service", () => {
     localStorage.removeItem("other-app");
   });
 
-  it.each(["{", '{"version":3,"requests":[],"consentEvents":[]}'])(
+  it.each(["{", '{"version":4,"requests":[],"consentEvents":[]}'])(
     "loads malformed or unsupported history safely",
     async (raw) => {
       localStorage.setItem(INTRODUCTION_STORAGE_KEY, raw);
@@ -360,7 +360,7 @@ describe("Sponsor inbox service", () => {
     expect(await store.sponsorInbox.respond(active.id, "accepted")).toMatchObject({
       state: "success",
     });
-    expect(stored()).toMatchObject({ version: 2, consentEvents: legacy.consentEvents });
+    expect(stored()).toMatchObject({ version: 3, consentEvents: legacy.consentEvents });
   });
 
   it("scopes requests and writes to the selected sponsor, persists dispositions and resets", async () => {
@@ -450,5 +450,162 @@ describe("Sponsor inbox service", () => {
       state: "denied",
     });
     expect(stored()).toEqual(before);
+  });
+});
+
+describe("Sponsor relevance feedback", () => {
+  async function submit(store: Store, sponsorId = "s1", attendeeId = "a1") {
+    store.setAttendeeId(attendeeId);
+    const result = await store.services.requestIntroduction(
+      attendeeId,
+      sponsorId,
+      consent(store, sponsorId),
+    );
+    if (result.state !== "success") throw new Error(result.message);
+    return result.data;
+  }
+
+  it.each(["submitted", "accepted", "declined"] as const)(
+    "rates a consent-active %s request without changing disposition or consent",
+    async (disposition) => {
+      const store = createIntroductionStore();
+      const request = await submit(store);
+      store.setSponsorId("s1");
+      if (disposition !== "submitted") {
+        expect(await store.sponsorInbox.respond(request.id, disposition)).toMatchObject({
+          state: "success",
+        });
+      }
+      const before = stored();
+      expect(before.requests[0]).not.toHaveProperty("relevanceFeedback");
+      expect(await store.sponsorInbox.saveRelevanceFeedback(request.id, "low")).toMatchObject({
+        state: "success",
+        data: { rating: "low", ratedAt: expect.any(String) },
+      });
+      const { relevanceFeedback, ...record } = stored().requests[0];
+      expect(record).toEqual(before.requests[0]);
+      expect(stored().consentEvents).toEqual(before.consentEvents);
+      expect(store.getSnapshot().inbox).toMatchObject([{ disposition, relevanceFeedback }]);
+      expect((await history(store))[0]).not.toHaveProperty("relevanceFeedback");
+    },
+  );
+
+  it("keeps one current rating, leaves repeat saves alone and persists updates across reload", async () => {
+    const store = createIntroductionStore();
+    const request = await submit(store);
+    store.setSponsorId("s1");
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-12-02T19:00:00.000Z"));
+      const initial = await store.sponsorInbox.saveRelevanceFeedback(request.id, "high");
+      vi.setSystemTime(new Date("2026-12-02T19:01:00.000Z"));
+      const same = vi.spyOn(Storage.prototype, "setItem");
+      expect(await store.sponsorInbox.saveRelevanceFeedback(request.id, "high")).toEqual(initial);
+      expect(same).not.toHaveBeenCalled();
+      expect(await store.sponsorInbox.saveRelevanceFeedback(request.id, "somewhat")).toMatchObject({
+        state: "success",
+        data: { rating: "somewhat", ratedAt: "2026-12-02T19:01:00.000Z" },
+      });
+      expect(stored().requests).toHaveLength(1);
+
+      const reloaded = createIntroductionStore();
+      connect(reloaded);
+      reloaded.setSponsorId("s1");
+      expect(reloaded.getSnapshot().inbox).toMatchObject([
+        {
+          id: request.id,
+          relevanceFeedback: { rating: "somewhat", ratedAt: "2026-12-02T19:01:00.000Z" },
+        },
+      ]);
+      expect(reloaded.reset()).toBe(true);
+      expect(reloaded.getSnapshot().inbox).toEqual([]);
+      expect(stored()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("denies invalid ratings, missing requests, other sponsors and revoked access without writing", async () => {
+    const store = createIntroductionStore();
+    const first = await submit(store);
+    const otherSponsor = await submit(store, "s2");
+    const otherRequest = await submit(store, "s1", "a2");
+    store.setSponsorId("s1");
+    await store.sponsorInbox.saveRelevanceFeedback(first.id, "high");
+    const before = stored();
+    expect(
+      await store.sponsorInbox.saveRelevanceFeedback(first.id, "medium" as never),
+    ).toMatchObject({
+      state: "denied",
+      code: "INVALID_RATING",
+    });
+    for (const id of [otherSponsor.id, "missing"]) {
+      expect(await store.sponsorInbox.saveRelevanceFeedback(id, "low")).toMatchObject({
+        state: "denied",
+        code: "FEEDBACK_UNAVAILABLE",
+      });
+    }
+    store.setSponsorId("s2");
+    expect(await store.sponsorInbox.saveRelevanceFeedback(first.id, "low")).toMatchObject({
+      state: "denied",
+      code: "FEEDBACK_UNAVAILABLE",
+    });
+    expect(stored()).toEqual(before);
+    store.setSponsorId("");
+    expect(await store.sponsorInbox.saveRelevanceFeedback(first.id, "low")).toMatchObject({
+      state: "denied",
+      code: "FEEDBACK_UNAVAILABLE",
+    });
+    store.setSponsorId("s1");
+    expect(store.getSnapshot().inbox.find(({ id }) => id === otherRequest.id)).toHaveProperty(
+      "relevanceFeedback",
+      undefined,
+    );
+
+    store.setAttendeeId("a1");
+    await store.services.revokeSponsorConsent("a1", "s1");
+    const revoked = stored();
+    expect(await store.sponsorInbox.saveRelevanceFeedback(first.id, "low")).toMatchObject({
+      state: "denied",
+      code: "FEEDBACK_UNAVAILABLE",
+    });
+    expect(stored()).toEqual(revoked);
+    expect(revoked.requests[0].relevanceFeedback).toEqual(before.requests[0].relevanceFeedback);
+    const sponsorView = store.getSnapshot().inbox.find(({ id }) => id === first.id);
+    expect(sponsorView).toMatchObject({ consent: "revoked" });
+    expect(sponsorView).not.toHaveProperty("relevanceFeedback");
+    expect(sponsorView).not.toHaveProperty("contact");
+  });
+
+  it("reads version-two history as unrated and writes version three only after a successful update", async () => {
+    const original = createIntroductionStore();
+    const first = await submit(original);
+    const second = await submit(original, "s2");
+    original.setSponsorId("s1");
+    await original.sponsorInbox.respond(first.id, "accepted");
+    original.setSponsorId("s2");
+    await original.sponsorInbox.respond(second.id, "declined");
+    await original.services.revokeSponsorConsent("a1", "s2");
+
+    const legacy = { ...stored(), version: 2 };
+    localStorage.setItem(INTRODUCTION_STORAGE_KEY, JSON.stringify(legacy));
+    const store = createIntroductionStore();
+    connect(store);
+    store.setSponsorId("s1");
+    expect(store.getSnapshot().inbox).toMatchObject([
+      {
+        id: first.id,
+        disposition: "accepted",
+        relevanceFeedback: undefined,
+      },
+    ]);
+    expect(stored()).toEqual(legacy);
+    const result = await store.sponsorInbox.saveRelevanceFeedback(first.id, "high");
+    if (result.state !== "success") throw new Error(result.message);
+    expect(stored()).toEqual({
+      ...legacy,
+      version: 3,
+      requests: [{ ...legacy.requests[0], relevanceFeedback: result.data }, legacy.requests[1]],
+    });
   });
 });

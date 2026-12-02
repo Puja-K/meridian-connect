@@ -26,6 +26,10 @@ One real GPT-4.1 mini response appeared under **Why this opportunity?** in the b
 
 The response identified a relevant conversation topic about scaling without adding operational overhead. It stayed general about what to evaluate in that conversation. The verification covered one pair and cannot establish broader explanation quality.
 
+## Milestone 5.1 implementation brief · Sponsor match-quality feedback
+
+The implementation brief requested an optional, editable three-choice sponsor rating per consent-active introduction, independent of acceptance or decline. The inbox metric counts current high ratings among all rated, consent-active requests for the selected sponsor. Ratings stay in the existing browser-local store and are retained in history after revocation. The brief kept feedback separate from model inputs, explanation prompts, ranking, and eligibility. No live model calls were required for this milestone.
+
 ## Focused grounding correction · revision 4
 
 Stackline’s approved description says “a unified cloud platform.” Relayworks’ approved description says “adaptable workflows,” which supports the paraphrase “adaptive workflows.” Neither phrase was added to the rejection rules. Revision 4 retains the same JSON contract and exact evidence lookup, requires second-person wording, and checks some named technologies and short product claims against the current sponsor's evidence. These checks are heuristic and cannot verify every product claim or paraphrase.
