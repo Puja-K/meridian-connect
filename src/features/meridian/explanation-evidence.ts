@@ -1,7 +1,7 @@
 import type { Attendee, ExplanationEvidence, MatchExplanation, Sponsor } from "./types";
 
 // Bump when the model, prompt, or output rules change so mounted clients can use a new query key.
-export const EXPLANATION_REVISION = "2";
+export const EXPLANATION_REVISION = "4";
 
 export interface MatchEvidence {
   attendeePriorities: ExplanationEvidence[];
@@ -31,12 +31,10 @@ export function buildExplanationEvidence(attendee: Attendee, sponsor: Sponsor): 
   };
 }
 
-// Keep summary text verifiable end-to-end, including any words outside the evidence quotes.
-export function summaryFromEvidence(
-  priority: ExplanationEvidence,
-  capability: ExplanationEvidence,
-): string {
-  return `Ask how the sponsor’s “${capability.text}” capability could support this priority: “${priority.text}”`;
+// A lightweight overlap check for this fixture vocabulary, including forms such as automate and automation.
+export function evidenceTerms(text: string): string[] {
+  const words = text.toLowerCase().match(/[a-z]{4,}/g) ?? [];
+  return words.map((word) => word.slice(0, 5));
 }
 
 export function fallbackExplanation(
@@ -44,23 +42,37 @@ export function fallbackExplanation(
   sponsorId: string,
   { attendeePriorities, sponsorCapabilities }: MatchEvidence,
 ): MatchExplanation {
-  const overlap = attendeePriorities.find((priority) =>
-    sponsorCapabilities.some((capability) => capability.text === priority.text),
-  );
-  const priority = overlap ?? attendeePriorities[0];
-  const capability =
-    sponsorCapabilities.find((item) => item.text === overlap?.text) ?? sponsorCapabilities[0];
+  let priority = attendeePriorities[0];
+  let capability = sponsorCapabilities[0];
+  let bestOverlap = 0;
+  // Prefer a business need over an interest when both have a concrete capability overlap.
+  for (const candidate of attendeePriorities) {
+    if (bestOverlap > 0 && candidate.evidenceId.startsWith("attendee-interest-")) break;
+    const terms = new Set(evidenceTerms(candidate.text));
+    for (const approved of sponsorCapabilities) {
+      const overlap = evidenceTerms(approved.text).filter((term) => terms.has(term)).length;
+      if (overlap > bestOverlap) {
+        bestOverlap = overlap;
+        priority = candidate;
+        capability = approved;
+      }
+    }
+  }
   const matchedNeeds = priority ? [priority] : [];
   const relevantCapabilities = capability ? [capability] : [];
+  let summary =
+    "Review the approved sponsor profile and consider which capabilities fit your priorities.";
+  if (priority && capability) {
+    const objective = priority.text.replace(/[.!?]$/, "");
+    summary =
+      bestOverlap > 0
+        ? `The sponsor’s “${capability.text}” capability may be relevant to your priority of “${objective}”. A conversation could help you assess whether its offering fits your requirements.`
+        : `The sponsor lists “${capability.text}” as an approved capability. Its fit for your priority of “${objective}” would need to be assessed.`;
+  }
   return {
     attendeeId,
     sponsorId,
-    summary:
-      priority && capability
-        ? overlap
-          ? `Your profile and the sponsor’s approved capabilities both list “${overlap.text}”.`
-          : `Your profile lists “${priority.text}”. The sponsor lists “${capability.text}” among its approved capabilities.`
-        : "Review the approved sponsor profile and ask which capabilities address your priorities.",
+    summary,
     matchedNeeds,
     relevantCapabilities,
     evidenceIds: [...matchedNeeds, ...relevantCapabilities].map(({ evidenceId }) => evidenceId),

@@ -12,7 +12,11 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DemoProvider, useDemo } from "@/features/meridian/context";
 import { explainDisplayedMatch } from "@/features/meridian/explanation.server";
-import { getExplanationContext, sponsorServices } from "@/features/meridian/services";
+import {
+  getExplanationContext,
+  getExplanationEvidenceVersion,
+  sponsorServices,
+} from "@/features/meridian/services";
 import { Route as DiscoveryRoute } from "@/routes/index";
 
 afterEach(() => {
@@ -34,8 +38,7 @@ function DemoControls() {
   );
 }
 
-async function renderDiscovery() {
-  const queryClient = new QueryClient();
+async function renderDiscovery(queryClient = new QueryClient()) {
   const component = DiscoveryRoute.options.component;
   if (!component) throw new Error("Expected a discovery route component");
   const rootRoute = createRootRoute({
@@ -145,6 +148,32 @@ describe("Discovery route", () => {
     fireEvent.click(screen.getByRole("link", { name: "Discovery" }));
     expect(await screen.findByText("Validated explanation for a8 / s2")).toBeInTheDocument();
     expect(results).toHaveBeenCalledTimes(4);
+  });
+
+  it("requests the current explanation instead of displaying a revision 3 cache entry", async () => {
+    const queryClient = new QueryClient();
+    const context = await getExplanationContext("a1", "s1");
+    if (context.state !== "success") throw new Error("Expected Stackline to be recommended");
+    const old = "The sponsor's cloud infrastructure may be relevant to the attendee’s priority.";
+    queryClient.setQueryData(
+      ["match-explanation", "a1", "s1", getExplanationEvidenceVersion("a1", "s1"), "3"],
+      {
+        state: "success",
+        mode: "live",
+        data: { ...context.data.fallback, source: "llm", summary: old },
+      },
+    );
+    const response = {
+      state: "success",
+      mode: "synthetic-preview",
+      data: context.data.fallback,
+    } as const;
+    const service = vi
+      .spyOn(sponsorServices, "generateMatchExplanation")
+      .mockResolvedValue(response);
+    await renderDiscovery(queryClient);
+    await waitFor(() => expect(service).toHaveBeenCalledWith("a1", "s1"));
+    expect(screen.queryByText(old)).not.toBeInTheDocument();
   });
 
   it("shows the new attendee's preview while the previous request is still pending", async () => {
