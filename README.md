@@ -45,7 +45,7 @@ Local live verification confirmed that Stackline and Relayworks updated automati
 
 For local AI verification, inject `OPENAI_API_KEY` into the server process with your local secret manager or shell, then run `npm run dev`. Use the variable as-is without a `VITE_` prefix. `MATCH_EXPLANATION_TIMEOUT_MS` is optional and defaults to 4,000 ms, with accepted values from 1 to 10,000 ms.
 
-On a future Vercel deployment, add `OPENAI_API_KEY` as a sensitive server environment variable for the intended Preview or Production environment. Use a Vercel-compatible TanStack Start/Nitro build and verify the server-function route and outbound API access in that deployment. Vercel hosting has not been verified here. [Vercel environment variables](https://vercel.com/docs/environment-variables)
+The Vercel setup below describes how to provide `OPENAI_API_KEY` to the explanation server function.
 
 ## Local development
 
@@ -94,4 +94,20 @@ For a demo with both organic and featured Platinum placements, select **Jamie Wi
 
 ## Lovable and deployment
 
-The repository syncs with the [Lovable editor](https://lovable.dev/projects/20411179-1efb-4af4-864f-a6433828eb10). Follow [AGENTS.md](AGENTS.md) for managed files, application runtime model calls, and Git history. This milestone is verified locally. A public deployment has not been verified.
+The repository syncs with the [Lovable editor](https://lovable.dev/projects/20411179-1efb-4af4-864f-a6433828eb10). Follow [AGENTS.md](AGENTS.md) for managed files, application runtime model calls, and Git history. The existing wrapper supplies Nitro and continues to use its Lovable build target in the Lovable environment.
+
+### Vercel project settings
+
+| Setting                     | Value                                                                                                                   |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Root Directory              | Repository root                                                                                                         |
+| Framework Preset            | **TanStack Start**, set in `vercel.json`                                                                                |
+| Node.js Version             | **22.x**                                                                                                                |
+| Install Command             | `npm ci`, set in `vercel.json` to use `package-lock.json` in this repository with two lockfiles                         |
+| Build Command               | `npm run build` (framework default)                                                                                     |
+| Output Directory            | Leave the framework default. Nitro emits `.vercel/output` with both static assets and a Node.js Function.               |
+| Preview / Production secret | `OPENAI_API_KEY`, marked sensitive in each environment where explanations should run. Use the unprefixed variable name. |
+
+The wrapper’s Nitro integration detects Vercel from `VERCEL=1`. No preset override is required there. To explicitly reproduce the Vercel target locally, run `NITRO_PRESET=vercel npm run build`. The resulting `.vercel/output/config.json` contains the routing manifest, and `.vercel/output/functions/__server.func/.vc-config.json` declares `nodejs22.x`. [TanStack Start on Vercel](https://vercel.com/docs/frameworks/full-stack/tanstack-start) · [Vercel environment variables](https://vercel.com/docs/environment-variables)
+
+The generated function has been exercised locally with Node.js 22, including page rendering, the explanation RPC, and a server-only test credential with a mocked OpenAI response. A Vercel Preview still needs to verify hosted framework detection, secret binding, same-origin server-function requests, and outbound access to OpenAI. With no key, discovery continues to show its evidence previews.
