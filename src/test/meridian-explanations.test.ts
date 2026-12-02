@@ -20,7 +20,7 @@ const valid = {
   priorityId: "attendee-need-1",
   capabilityId: "sponsor-capability-1",
   summary:
-    "Ask how the sponsor’s “Workflow automation” capability could support this priority: “Automate shipment exception handling.”",
+    "Workflow automation may help your team evaluate how shipment exceptions move through the handling process. Reviewing where exceptions currently require manual follow-up could reveal whether the sponsor’s offering fits the workflow you want to automate.",
 };
 
 function reply(content: string) {
@@ -85,18 +85,137 @@ describe("Grounded match explanations", () => {
     ["unknown attendee evidence", JSON.stringify({ ...valid, priorityId: "attendee-need-99" })],
     ["unknown capability", JSON.stringify({ ...valid, capabilityId: "sponsor-capability-99" })],
     [
-      "unsupported capability in prose",
-      JSON.stringify({
-        ...valid,
-        summary: valid.summary.replace("Workflow automation", "AI fraud detection"),
-      }),
+      "swapped evidence IDs",
+      JSON.stringify({ ...valid, priorityId: valid.capabilityId, capabilityId: valid.priorityId }),
     ],
+    ["empty text", JSON.stringify({ ...valid, summary: "  " })],
+    ["long text", JSON.stringify({ ...valid, summary: valid.summary.repeat(3) })],
     [
-      "valid citations with fabricated certification, customer and outcome",
+      "old copied question template",
       JSON.stringify({
         ...valid,
         summary:
-          "Relayworks is ISO 27001 certified, serves NASA, and guarantees a 40% cost reduction.",
+          "Ask how the sponsor’s workflow automation could support your priority of automating shipment exception handling. A conversation could help clarify whether the option matches your current workflow requirements.",
+      }),
+    ],
+    [
+      "unsupported capability in prose",
+      JSON.stringify({
+        ...valid,
+        summary: valid.summary.replace(
+          "workflow you want to automate",
+          "workflow and its fraud detection feature",
+        ),
+      }),
+    ],
+    [
+      "unrelated catalog capability",
+      JSON.stringify({
+        ...valid,
+        summary: valid.summary.replace(
+          "workflow you want to automate",
+          "workflow that uses its cloud governance capability",
+        ),
+      }),
+    ],
+    [
+      "missing cited capability in prose",
+      JSON.stringify({
+        ...valid,
+        summary: valid.summary.replace("Workflow automation", "This offering"),
+      }),
+    ],
+    [
+      "unrelated priority in prose",
+      JSON.stringify({
+        ...valid,
+        summary:
+          "Workflow automation may be a useful area to explore in your work on cloud costs. Comparing your options could help determine whether the offering fits your current budget priorities.",
+      }),
+    ],
+    [
+      "fabricated certification",
+      JSON.stringify({
+        ...valid,
+        summary: valid.summary.replace(
+          "where exceptions currently require manual follow-up",
+          "its certified workflows for shipment exceptions",
+        ),
+      }),
+    ],
+    [
+      "fabricated customer",
+      JSON.stringify({
+        ...valid,
+        summary: valid.summary.replace(
+          "where exceptions currently require manual follow-up",
+          "how its clients at NASA handle shipment exceptions",
+        ),
+      }),
+    ],
+    [
+      "unsupported numerical outcome",
+      JSON.stringify({
+        ...valid,
+        summary: valid.summary.replace("require manual follow-up", "decreased by 40%"),
+      }),
+    ],
+    [
+      "guaranteed outcome",
+      JSON.stringify({
+        ...valid,
+        summary: valid.summary.replace(
+          "fits the workflow you want to automate",
+          "guarantees better exception handling",
+        ),
+      }),
+    ],
+    [
+      "unqualified outcome claim",
+      JSON.stringify({
+        ...valid,
+        summary: valid.summary.replace(
+          "the sponsor’s offering fits",
+          "the sponsor reduces overhead for",
+        ),
+      }),
+    ],
+    [
+      "third-person phrasing",
+      JSON.stringify({ ...valid, summary: valid.summary.replaceAll("your", "the attendee’s") }),
+    ],
+    [
+      "third-person phrasing mixed with second person",
+      JSON.stringify({ ...valid, summary: valid.summary.replace("your team", "the attendee") }),
+    ],
+    [
+      "invented delivery method",
+      JSON.stringify({
+        ...valid,
+        summary: valid.summary.replace(
+          "the sponsor’s offering",
+          "the sponsor’s Kubernetes deployment",
+        ),
+      }),
+    ],
+    [
+      "invented product",
+      JSON.stringify({
+        ...valid,
+        summary: valid.summary.replace(
+          "the sponsor’s offering fits",
+          "the sponsor’s proprietary exception-routing engine fits",
+        ),
+      }),
+    ],
+    [
+      "invented dashboard",
+      JSON.stringify({
+        ...valid,
+        summary: valid.summary.replace(
+          "the sponsor’s offering fits",
+          "its shipment-tracking dashboard fits",
+        ),
       }),
     ],
     ["extra unverified claim", JSON.stringify({ ...valid, claimedCustomer: "NASA" })],
@@ -106,7 +225,36 @@ describe("Grounded match explanations", () => {
     expect(await createExplanationGenerator()(context)).toEqual(fallback);
   });
 
-  // Fixed examples for a concrete business need and a featured sponsor's exact interest overlap.
+  it.each([
+    [
+      "a1",
+      "s1",
+      "Cloud infrastructure could be relevant to your goal of scaling without increasing operational overhead. You could evaluate whether the sponsor’s unified cloud platform fits the way your team manages infrastructure as it grows.",
+    ],
+    [
+      "a8",
+      "s5",
+      "Workflow automation may be relevant to your need to automate shipment exception handling. You could assess whether the sponsor’s adaptive workflows fit how your team coordinates the steps involved in handling shipment exceptions.",
+    ],
+  ])(
+    "accepts approved descriptions and faithful paraphrases for %s and %s",
+    async (attendeeId, sponsorId, summary) => {
+      const attendee = attendees.find(({ id }) => id === attendeeId)!;
+      const sponsor = sponsors.find(({ id }) => id === sponsorId)!;
+      const pairEvidence = buildExplanationEvidence(attendee, sponsor);
+      const pairFallback = fallbackExplanation(attendeeId, sponsorId, pairEvidence);
+      openai.mockImplementationOnce(async () => reply(JSON.stringify({ ...valid, summary })));
+      expect(
+        await createExplanationGenerator()({ evidence: pairEvidence, fallback: pairFallback }),
+      ).toMatchObject({
+        source: "llm",
+        summary,
+        evidenceIds: ["attendee-need-1", "sponsor-capability-1"],
+      });
+    },
+  );
+
+  // Human-reviewable fixed fixtures complement the live Stackline and Relayworks examples.
   it.each([
     [
       "a2",
@@ -115,22 +263,28 @@ describe("Grounded match explanations", () => {
       "Unify fragmented clinical data.",
       "sponsor-capability-2",
       "Data integration",
+      "Data integration may be relevant to your need to bring fragmented clinical data together across teams. Comparing the offering with your existing data sources could help you assess whether it fits the integration work you need to do.",
     ],
-    ["a8", "s2", "attendee-interest-2", "Data platforms", "sponsor-capability-2", "Data platforms"],
+    [
+      "a8",
+      "s2",
+      "attendee-interest-2",
+      "Data platforms",
+      "sponsor-capability-2",
+      "Data platforms",
+      "Data platforms may be relevant to the technology area your team wants to explore. Comparing the sponsor’s offering with your existing data environment could help you decide whether it fits the way your team works with data.",
+    ],
   ])(
     "returns fixture-backed evidence for %s and %s",
-    async (attendeeId, sponsorId, priorityId, priority, capabilityId, capability) => {
-      const response = {
-        priorityId,
-        capabilityId,
-        summary: `Ask how the sponsor’s “${capability}” capability could support this priority: “${priority}”`,
-      };
-      openai.mockImplementationOnce(async () => reply(JSON.stringify(response)));
+    async (attendeeId, sponsorId, priorityId, priority, capabilityId, capability, summary) => {
+      openai.mockImplementationOnce(async () =>
+        reply(JSON.stringify({ priorityId, capabilityId, summary })),
+      );
       expect(await explainDisplayedMatch(attendeeId, sponsorId)).toMatchObject({
         state: "success",
         data: {
           source: "llm",
-          summary: response.summary,
+          summary,
           matchedNeeds: [{ evidenceId: priorityId, text: priority }],
           relevantCapabilities: [{ evidenceId: capabilityId, text: capability }],
         },
@@ -138,7 +292,15 @@ describe("Grounded match explanations", () => {
     },
   );
 
-  it("falls back when credentials are missing without a openai call", async () => {
+  it("links the fallback to a concrete business need when the capability shares relevant language", () => {
+    expect(fallback.evidenceIds).toEqual(["attendee-need-1", "sponsor-capability-1"]);
+    expect(fallback.summary).toContain("may be relevant");
+    expect(fallback.summary).toContain("Automate shipment exception handling");
+    expect(fallback.summary).toContain("Workflow automation");
+    expect(fallback.summary).not.toMatch(/^Ask how/);
+  });
+
+  it("falls back when credentials are missing without an OpenAI call", async () => {
     vi.stubEnv("OPENAI_API_KEY", undefined);
     expect(await createExplanationGenerator()(context)).toEqual(fallback);
     expect(openai).not.toHaveBeenCalled();
