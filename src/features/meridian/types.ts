@@ -63,12 +63,23 @@ export type Introduction = SponsorDisposition & {
   sharedFields: ContactFields;
   synthetic: boolean;
 };
+export const sponsorRelevanceRatings = ["high", "somewhat", "low"] as const;
+export type SponsorRelevanceRating = (typeof sponsorRelevanceRatings)[number];
+export interface SponsorRelevanceFeedback {
+  rating: SponsorRelevanceRating;
+  ratedAt: string;
+}
 export type SponsorInboxRequest = SponsorDisposition & {
   id: string;
   requestedAt: string;
 } & (
     | { consent: "revoked" }
-    | { consent: "active"; contact: ContactFields; opportunity: OpportunityExplanation }
+    | {
+        consent: "active";
+        contact: ContactFields;
+        opportunity: OpportunityExplanation;
+        relevanceFeedback?: SponsorRelevanceFeedback | undefined;
+      }
   );
 export type OpportunityExplanation = Omit<MatchExplanation, "attendeeId" | "sponsorId">;
 

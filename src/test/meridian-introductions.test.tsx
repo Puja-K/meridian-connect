@@ -305,6 +305,85 @@ describe("Sponsor Inbox journey", () => {
   const inboxLink = () => screen.getByRole("link", { name: "Sponsor Inbox" });
   const chooseSponsor = (id: string) =>
     fireEvent.change(screen.getByLabelText("Demo sponsor"), { target: { value: id } });
+  const feedbackGroup = () =>
+    screen.getByRole("radiogroup", {
+      name: "How relevant is this introduction to your business?",
+    });
+
+  it("counts each current consent-active rating once and refreshes the summary for the selected sponsor", async () => {
+    await renderDemo();
+    await saveRequest("Stackline");
+    fireEvent.click(screen.getByRole("button", { name: "Select Jamie Wilson" }));
+    await saveRequest("Stackline");
+    fireEvent.click(inboxLink());
+    await screen.findByLabelText("Demo sponsor");
+    chooseSponsor("s1");
+    const alex = within(screen.getByRole("heading", { name: /^Alex Morgan$/ }).closest("article")!);
+    const jamie = within(
+      screen.getByRole("heading", { name: /^Jamie Wilson$/ }).closest("article")!,
+    );
+    expect(screen.getByText("No feedback yet.")).toBeInTheDocument();
+
+    fireEvent.click(alex.getByRole("radio", { name: "Highly relevant" }));
+    expect(await alex.findByText("Feedback saved.")).toBeInTheDocument();
+    expect(alex.getByRole("radio", { name: "Highly relevant" })).toBeChecked();
+    expect(screen.getByText("1 of 1 rated introduction")).toBeInTheDocument();
+    fireEvent.click(jamie.getByRole("button", { name: "Decline" }));
+    expect(await jamie.findByText("Introduction declined.")).toBeInTheDocument();
+    expect(jamie.getByRole("radio", { name: "Not relevant" })).not.toBeChecked();
+    expect(screen.getByText("1 of 1 rated introduction")).toBeInTheDocument();
+    fireEvent.click(jamie.getByRole("radio", { name: "Not relevant" }));
+    expect(await screen.findByText("1 of 2 rated introductions")).toBeInTheDocument();
+
+    fireEvent.click(alex.getByRole("button", { name: "Accept introduction" }));
+    expect(await alex.findByText("Introduction accepted.")).toBeInTheDocument();
+    expect(alex.getByRole("radio", { name: "Highly relevant" })).toBeChecked();
+    fireEvent.click(alex.getByRole("radio", { name: "Somewhat relevant" }));
+    expect(await screen.findByText("0 of 2 rated introductions")).toBeInTheDocument();
+    expect(alex.getByRole("radio", { name: "Somewhat relevant" })).toBeChecked();
+
+    chooseSponsor("s2");
+    expect(screen.getByText("No feedback yet.")).toBeInTheDocument();
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+    chooseSponsor("s1");
+    expect(screen.getByText("0 of 2 rated introductions")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Select Alex Morgan" }));
+    fireEvent.click(historyLink(1));
+    fireEvent.click(await screen.findByRole("button", { name: "Revoke consent" }));
+    await screen.findByText("Consent revoked", { exact: true });
+    fireEvent.click(inboxLink());
+    await screen.findByRole("heading", { name: "Sponsor Inbox" });
+    expect(screen.getByText("0 of 1 rated introduction")).toBeInTheDocument();
+    const revoked = within(
+      screen.getByRole("heading", { name: "Introduction request" }).closest("article")!,
+    );
+    expect(revoked.queryByRole("radio")).not.toBeInTheDocument();
+    expect(revoked.queryByText("alex.morgan@northstar.example")).not.toBeInTheDocument();
+  });
+
+  it("shows a save error and preserves the saved selection and metric", async () => {
+    await renderDemo();
+    await saveRequest("Stackline");
+    fireEvent.click(inboxLink());
+    await screen.findByLabelText("Demo sponsor");
+    chooseSponsor("s1");
+    const group = within(feedbackGroup());
+    fireEvent.click(group.getByRole("radio", { name: "Highly relevant" }));
+    await screen.findByText("Feedback saved.");
+    const before = localStorage.getItem(INTRODUCTION_STORAGE_KEY);
+
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("Quota exceeded", "QuotaExceededError");
+    });
+    fireEvent.click(group.getByRole("radio", { name: "Somewhat relevant" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("No change was saved.");
+    expect(screen.queryByText("Feedback saved.")).not.toBeInTheDocument();
+    expect(group.getByRole("radio", { name: "Highly relevant" })).toBeChecked();
+    expect(group.getByRole("radio", { name: "Somewhat relevant" })).not.toBeChecked();
+    expect(screen.getByText("1 of 1 rated introduction")).toBeInTheDocument();
+    expect(localStorage.getItem(INTRODUCTION_STORAGE_KEY)).toBe(before);
+  });
 
   it("starts empty, accepts a recorded request without waiting for AI and shares status with the attendee", async () => {
     await renderDemo("/sponsor-inbox");

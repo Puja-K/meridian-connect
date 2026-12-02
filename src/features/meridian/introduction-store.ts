@@ -1,7 +1,15 @@
 import { z } from "zod";
 import { attendees, contactFields, sponsors } from "./data";
 import { buildExplanationEvidence, fallbackOpportunity } from "./explanation-evidence";
-import type { Introduction, ServiceResult, SponsorServices, SponsorInboxRequest } from "./types";
+import {
+  sponsorRelevanceRatings,
+  type Introduction,
+  type ServiceResult,
+  type SponsorServices,
+  type SponsorInboxRequest,
+  type SponsorRelevanceRating,
+  type SponsorRelevanceFeedback,
+} from "./types";
 
 export const INTRODUCTION_STORAGE_KEY = "meridian-connect:introductions";
 const requestSchema = z.object({
@@ -42,9 +50,26 @@ const dispositionSchema = z.discriminatedUnion("disposition", [
   z.object({ disposition: z.literal("submitted") }),
   z.object({ disposition: z.enum(["accepted", "declined"]), dispositionAt: z.iso.datetime() }),
 ]);
-const storageSchema = legacySchema.extend({
+const versionTwoSchema = legacySchema.extend({
   version: z.literal(2),
   requests: z.array(z.intersection(requestSchema, dispositionSchema)),
+});
+const relevanceRatingSchema = z.enum(sponsorRelevanceRatings);
+const storageSchema = versionTwoSchema.extend({
+  version: z.literal(3),
+  requests: z.array(
+    z.intersection(
+      requestSchema.extend({
+        relevanceFeedback: z
+          .object({
+            rating: relevanceRatingSchema,
+            ratedAt: z.iso.datetime(),
+          })
+          .optional(),
+      }),
+      dispositionSchema,
+    ),
+  ),
 });
 type StoredState = z.infer<typeof storageSchema>;
 type IntroductionServices = Pick<
@@ -52,7 +77,7 @@ type IntroductionServices = Pick<
   "requestIntroduction" | "revokeSponsorConsent" | "getIntroductionHistory"
 >;
 
-const emptyState: StoredState = { version: 2, requests: [], consentEvents: [] };
+const emptyState: StoredState = { version: 3, requests: [], consentEvents: [] };
 const initialSnapshot = {
   attendeeId: "a1",
   sponsorId: "",
@@ -81,7 +106,7 @@ function historyFor(state: StoredState, attendeeId: string): Introduction[] {
       (record) =>
         record.attendeeId === attendeeId && sponsors.some(({ id }) => id === record.sponsorId),
     )
-    .flatMap((record) => {
+    .flatMap(({ relevanceFeedback: _relevanceFeedback, ...record }) => {
       const key = JSON.stringify([record.id, record.sponsorId]);
       if (!grants.has(key)) return [];
       return [
@@ -106,6 +131,11 @@ function sponsorEvidence(attendeeId: string, sponsorId: string) {
 
 function inboxFor(state: StoredState, sponsorId: string): SponsorInboxRequest[] {
   if (!sponsorId) return [];
+  const ratings = new Map(
+    state.requests
+      .filter((record) => record.sponsorId === sponsorId)
+      .map(({ id, relevanceFeedback }) => [id, relevanceFeedback]),
+  );
   return attendees
     .flatMap(({ id }) =>
       historyFor(state, id).flatMap((record): SponsorInboxRequest[] => {
@@ -124,6 +154,7 @@ function inboxFor(state: StoredState, sponsorId: string): SponsorInboxRequest[] 
             consent: "active",
             contact: record.sharedFields,
             opportunity: fallbackOpportunity(evidence),
+            relevanceFeedback: ratings.get(requestId),
           },
         ];
       }),
@@ -162,7 +193,7 @@ export function createIntroductionStore() {
     listeners.forEach((listener) => listener());
   }
 
-  function load() {
+  function load(): StoredState | null {
     if (typeof window === "undefined") return null;
     try {
       const raw = window.localStorage.getItem(INTRODUCTION_STORAGE_KEY);
@@ -170,10 +201,12 @@ export function createIntroductionStore() {
       const data: unknown = JSON.parse(raw);
       const parsed = storageSchema.safeParse(data);
       if (parsed.success) return parsed.data;
+      const previous = versionTwoSchema.safeParse(data);
+      if (previous.success) return { ...previous.data, version: 3 };
       const legacy = legacySchema.safeParse(data);
       return legacy.success
         ? {
-            version: 2 as const,
+            version: 3,
             requests: legacy.data.requests.map((request) => ({
               ...request,
               disposition: "submitted" as const,
@@ -326,10 +359,43 @@ export function createIntroductionStore() {
     const request = current.requests.find(
       ({ id, sponsorId }) => id === requestId && sponsorId === snapshot.sponsorId,
     );
-    return request && historyFor(current, request.attendeeId).find(({ id }) => id === requestId);
+    if (!request) return undefined;
+    const entry = historyFor(current, request.attendeeId).find(({ id }) => id === requestId);
+    return entry && { ...request, consent: entry.consent };
   }
 
   const sponsorInbox = {
+    async saveRelevanceFeedback(
+      requestId: string,
+      rating: SponsorRelevanceRating,
+    ): Promise<ServiceResult<SponsorRelevanceFeedback>> {
+      const parsed = relevanceRatingSchema.safeParse(rating);
+      if (!parsed.success) return denied("INVALID_RATING", "Choose one of the available ratings.");
+
+      const current = load();
+      if (!current) return storageError();
+      const request = ownedRequest(current, requestId);
+      if (
+        request?.consent !== "active" ||
+        !sponsorEvidence(request.attendeeId, request.sponsorId)
+      ) {
+        return denied("FEEDBACK_UNAVAILABLE", "This request is no longer available for feedback.");
+      }
+      if (request.relevanceFeedback?.rating === parsed.data)
+        return saved(request.relevanceFeedback);
+
+      const relevanceFeedback = { rating: parsed.data, ratedAt: new Date().toISOString() };
+      const next = {
+        ...current,
+        requests: current.requests.map((record) =>
+          record.id === request.id && record.sponsorId === request.sponsorId
+            ? { ...record, relevanceFeedback }
+            : record,
+        ),
+      };
+      if (!save(next)) return storageError();
+      return saved(relevanceFeedback);
+    },
     async respond(requestId: string, disposition: "accepted" | "declined") {
       const current = load();
       if (!current) return storageError();
