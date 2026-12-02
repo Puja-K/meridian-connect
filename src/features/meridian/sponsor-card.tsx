@@ -12,7 +12,8 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import type { Sponsor } from "./types";
+import { MatchExplanationPanel } from "./match-explanation";
+import type { MatchExplanation, Sponsor } from "./types";
 const marks = {
   layers: Layers,
   network: Network,
@@ -45,7 +46,7 @@ export function SponsorCard({
   introductionsEnabled = true,
 }: {
   sponsor: Sponsor;
-  explanation?: string;
+  explanation?: MatchExplanation;
   onIntroduce: (sponsor: Sponsor) => void;
   rank?: number;
   introductionsEnabled?: boolean;
@@ -74,13 +75,7 @@ export function SponsorCard({
         </div>
       </div>
       {explanation ? (
-        <div className="match-explanation">
-          <div className="match-label">
-            <Sparkles size={13} />
-            Why this connection · Preview explanation
-          </div>
-          <p className="match-text">{explanation}</p>
-        </div>
+        <MatchExplanationPanel fallback={explanation} />
       ) : (
         <div className="match-explanation">
           <div className="approved-label">Industry fit</div>
@@ -113,7 +108,7 @@ export function FeaturedSponsor({
   onIntroduce,
 }: {
   sponsor: Sponsor;
-  explanation: string;
+  explanation: MatchExplanation;
   onIntroduce: (sponsor: Sponsor) => void;
 }) {
   return (
@@ -129,7 +124,7 @@ export function FeaturedSponsor({
             <h3 className="sponsor-name">{sponsor.name}</h3>
             <TierBadge sponsor={sponsor} />
           </div>
-          <p className="featured-copy">Preview explanation · {explanation}</p>
+          <MatchExplanationPanel fallback={explanation} />
           <div className="approved-label">
             <BadgeCheck size={12} />
             Approved capabilities

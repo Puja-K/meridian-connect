@@ -4,18 +4,22 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  Link,
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DemoProvider, useDemo } from "@/features/meridian/context";
-import { sponsorServices } from "@/features/meridian/services";
+import { explainDisplayedMatch } from "@/features/meridian/explanation.server";
+import { getExplanationContext, sponsorServices } from "@/features/meridian/services";
 import { Route as DiscoveryRoute } from "@/routes/index";
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
 });
 
 function DemoControls() {
@@ -24,6 +28,8 @@ function DemoControls() {
     <>
       <button onClick={() => setAttendeeId("a8")}>Select Jamie Wilson</button>
       <button onClick={() => setEnabled(false)}>Disable discovery</button>
+      <Link to="/">Discovery</Link>
+      <Link to="/directory">Directory</Link>
     </>
   );
 }
@@ -47,7 +53,11 @@ async function renderDiscovery() {
     path: "/",
     component,
   });
-  const directory = createRoute({ getParentRoute: () => rootRoute, path: "/directory" });
+  const directory = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/directory",
+    component: () => <h1>Sponsor directory page</h1>,
+  });
   const router = createRouter({
     routeTree: rootRoute.addChildren([discovery, directory]),
     history: createMemoryHistory({ initialEntries: ["/"] }),
@@ -78,10 +88,12 @@ describe("Discovery route", () => {
   it("opens the directory and skips recommendation calls after personalization is off", async () => {
     const organic = vi.spyOn(sponsorServices, "getSponsorRecommendations");
     const featured = vi.spyOn(sponsorServices, "getFeaturedPlatinumSponsor");
+    const explanations = vi.spyOn(sponsorServices, "generateMatchExplanation");
     await renderDiscovery();
     await screen.findByRole("heading", { name: "Nexora" });
     organic.mockClear();
     featured.mockClear();
+    explanations.mockClear();
 
     fireEvent.click(screen.getByRole("button", { name: "Disable discovery" }));
     fireEvent.click(screen.getByRole("button", { name: "Select Jamie Wilson" }));
@@ -90,6 +102,124 @@ describe("Discovery route", () => {
     expect(screen.getAllByRole("button", { name: "Request introduction" })).toHaveLength(6);
     expect(organic).not.toHaveBeenCalled();
     expect(featured).not.toHaveBeenCalled();
+    expect(explanations).not.toHaveBeenCalled();
+  });
+
+  it("requests every displayed explanation automatically, then reuses them after navigation", async () => {
+    const results = vi
+      .spyOn(sponsorServices, "generateMatchExplanation")
+      .mockImplementation(async (attendeeId, sponsorId) => {
+        const context = await getExplanationContext(attendeeId, sponsorId);
+        if (context.state !== "success") return context;
+        return {
+          state: "success",
+          mode: "live",
+          data: {
+            ...context.data.fallback,
+            source: "llm",
+            summary: `Validated explanation for ${attendeeId} / ${sponsorId}`,
+          },
+        };
+      });
+    await renderDiscovery();
+    await screen.findByRole("heading", { name: "Nexora" });
+    await waitFor(() => expect(results).toHaveBeenCalledTimes(3));
+    results.mockClear();
+
+    fireEvent.click(screen.getByRole("button", { name: "Select Jamie Wilson" }));
+    expect(await screen.findByText("Validated explanation for a8 / s2")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getAllByText("AI explanation")).toHaveLength(4));
+    expect(
+      results.mock.calls.map(([attendeeId, sponsorId]) => [attendeeId, sponsorId]).sort(),
+    ).toEqual([
+      ["a8", "s1"],
+      ["a8", "s2"],
+      ["a8", "s4"],
+      ["a8", "s5"],
+    ]);
+    expect(
+      screen.queryByRole("button", { name: /generate ai explanation/i }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("link", { name: "Directory" }));
+    await screen.findByRole("heading", { name: "Sponsor directory page" });
+    fireEvent.click(screen.getByRole("link", { name: "Discovery" }));
+    expect(await screen.findByText("Validated explanation for a8 / s2")).toBeInTheDocument();
+    expect(results).toHaveBeenCalledTimes(4);
+  });
+
+  it("shows the new attendee's preview while the previous request is still pending", async () => {
+    let finishAlex: (() => void) | undefined;
+    let finishJamie: (() => void) | undefined;
+    vi.spyOn(sponsorServices, "generateMatchExplanation").mockImplementation(
+      async (attendeeId, sponsorId) => {
+        const context = await getExplanationContext(attendeeId, sponsorId);
+        if (context.state !== "success") return context;
+        if (sponsorId === "s1") {
+          await new Promise<void>((resolve) => {
+            if (attendeeId === "a1") finishAlex = resolve;
+            else finishJamie = resolve;
+          });
+        }
+        return {
+          state: "success",
+          mode: "live",
+          data: {
+            ...context.data.fallback,
+            source: "llm",
+            summary: `Explanation for ${attendeeId} / ${sponsorId}`,
+          },
+        };
+      },
+    );
+    await renderDiscovery();
+    await waitFor(() => expect(finishAlex).toBeTypeOf("function"));
+    fireEvent.click(screen.getByRole("button", { name: "Select Jamie Wilson" }));
+    await waitFor(() => expect(finishJamie).toBeTypeOf("function"));
+    const card = (await screen.findByRole("heading", { name: "Stackline" })).closest("article")!;
+    expect(within(card).getByText("Evidence preview")).toBeInTheDocument();
+    await act(async () => finishAlex?.());
+    expect(screen.queryByText("Explanation for a1 / s1")).not.toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: "Request introduction" })).toBeEnabled();
+    await act(async () => finishJamie?.());
+    expect(await within(card).findByText("Explanation for a8 / s1")).toBeInTheDocument();
+  });
+
+  it("retains the evidence preview when an automatic request returns a fabricated claim", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "mock-test-key");
+    const fabricated = "This sponsor guarantees compliance and counts NASA among its clients.";
+    const openai = vi.fn(async () =>
+      Response.json({
+        choices: [
+          {
+            finish_reason: "stop",
+            message: {
+              content: JSON.stringify({
+                priorityId: "attendee-need-1",
+                capabilityId: "sponsor-capability-1",
+                summary: fabricated,
+              }),
+            },
+          },
+        ],
+      }),
+    );
+    vi.stubGlobal("fetch", openai);
+    const explain = vi
+      .spyOn(sponsorServices, "generateMatchExplanation")
+      .mockImplementation(explainDisplayedMatch);
+    await renderDiscovery();
+    const card = (await screen.findByRole("heading", { name: "Stackline" })).closest("article")!;
+    await waitFor(() => expect(openai).toHaveBeenCalledTimes(3));
+    const results = await Promise.all(explain.mock.results.map(({ value }) => value));
+    expect(results).toHaveLength(3);
+    for (const result of results) {
+      expect(result).toMatchObject({
+        state: "success",
+        data: { source: "deterministic-fallback" },
+      });
+    }
+    expect(within(card).getByText("Evidence preview")).toBeInTheDocument();
+    expect(screen.queryByText(fabricated)).not.toBeInTheDocument();
   });
 
   it("shows an unavailable state and directory link if the vectors cannot be loaded", async () => {

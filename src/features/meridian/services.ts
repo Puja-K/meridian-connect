@@ -1,5 +1,10 @@
 import { attendees, sponsors } from "./data";
-import { embeddingInputs } from "./embedding-profiles";
+import { embeddingInputs, textFingerprint } from "./embedding-profiles";
+import {
+  buildExplanationEvidence,
+  fallbackExplanation,
+  type ExplanationContext,
+} from "./explanation-evidence";
 import { rankSponsors, validateEmbeddingFixture, type ScoredSponsor } from "./matching";
 import type { Attendee, Recommendation, SponsorServices, ServiceResult } from "./types";
 const preview = <T>(data: T): ServiceResult<T> => ({
@@ -10,6 +15,13 @@ const preview = <T>(data: T): ServiceResult<T> => ({
 type Placements = { organic: Recommendation[]; featured: Recommendation | null };
 let vectors: Promise<ReturnType<typeof validateEmbeddingFixture>> | undefined;
 const cachedPlacements = new Map<string, Promise<ServiceResult<Placements>>>();
+
+export function getExplanationEvidenceVersion(attendeeId: string, sponsorId: string) {
+  const attendee = attendees.find(({ id }) => id === attendeeId);
+  const sponsor = sponsors.find(({ id }) => id === sponsorId);
+  if (!attendee || sponsor?.approvalStatus !== "approved") return undefined;
+  return textFingerprint(JSON.stringify(buildExplanationEvidence(attendee, sponsor)));
+}
 
 async function getPlacements(attendeeId: string): Promise<ServiceResult<Placements>> {
   const attendee = attendees.find(({ id }) => id === attendeeId);
@@ -30,13 +42,8 @@ async function calculatePlacements(attendee: Attendee): Promise<ServiceResult<Pl
     const { organic, featured } = rankSponsors(attendee.id, sponsors, await vectors);
     const explain = (score: ScoredSponsor): Recommendation => {
       const sponsor = sponsors.find(({ id }) => id === score.sponsorId)!;
-      const overlapping = sponsor.capabilities.filter((capability) =>
-        attendee.interests.includes(capability),
-      );
-      const explanation = overlapping.length
-        ? `Declared interests and approved capabilities overlap in ${overlapping.join(", ")}.`
-        : `The ranking compares your profile with ${sponsor.name}’s approved capabilities, including ${sponsor.capabilities.join(", ")}.`;
-      return { ...score, explanation };
+      const evidence = buildExplanationEvidence(attendee, sponsor);
+      return { ...score, explanation: fallbackExplanation(attendee.id, sponsor.id, evidence) };
     };
     return {
       state: "success",
@@ -52,6 +59,28 @@ async function calculatePlacements(attendee: Attendee): Promise<ServiceResult<Pl
   }
 }
 
+export async function getExplanationContext(
+  attendeeId: string,
+  sponsorId: string,
+): Promise<ServiceResult<ExplanationContext>> {
+  const result = await getPlacements(attendeeId);
+  if (result.state !== "success") return result;
+  const { organic, featured } = result.data;
+  const displayed =
+    organic.some((match) => match.sponsorId === sponsorId) || featured?.sponsorId === sponsorId;
+  const attendee = attendees.find(({ id }) => id === attendeeId);
+  const sponsor = sponsors.find(({ id }) => id === sponsorId);
+  if (!displayed || !attendee || sponsor?.approvalStatus !== "approved") {
+    return {
+      state: "error",
+      code: "NOT_FOUND",
+      message: "This sponsor is not a displayed recommendation.",
+    };
+  }
+  const evidence = buildExplanationEvidence(attendee, sponsor);
+  return preview({ evidence, fallback: fallbackExplanation(attendeeId, sponsorId, evidence) });
+}
+
 export const sponsorServices: Pick<
   SponsorServices,
   "getSponsorRecommendations" | "getFeaturedPlatinumSponsor" | "generateMatchExplanation"
@@ -59,29 +88,23 @@ export const sponsorServices: Pick<
   async getSponsorRecommendations(attendeeId) {
     const result = await getPlacements(attendeeId);
     return result.state === "success"
-      ? { ...result, data: result.data.organic.map((match) => ({ ...match })) }
+      ? { ...result, data: structuredClone(result.data.organic) }
       : result;
   },
   async getFeaturedPlatinumSponsor(attendeeId) {
     const result = await getPlacements(attendeeId);
     if (result.state !== "success") return result;
     const { featured } = result.data;
-    return { ...result, data: featured ? { ...featured } : null };
+    return { ...result, data: structuredClone(featured) };
   },
   async generateMatchExplanation(attendeeId, sponsorId) {
-    const result = await getPlacements(attendeeId);
-    if (result.state !== "success") return result;
-    const { organic, featured } = result.data;
-    const match =
-      organic.find((r) => r.sponsorId === sponsorId) ??
-      (featured?.sponsorId === sponsorId ? featured : null);
-    return match
-      ? preview({
-          attendeeId,
-          sponsorId,
-          text: match.explanation,
-          source: "synthetic-preview" as const,
-        })
-      : { state: "error", code: "NOT_FOUND", message: "No preview explanation available." };
+    const context = await getExplanationContext(attendeeId, sponsorId);
+    if (context.state !== "success") return context;
+    try {
+      const { explainMatchOnServer } = await import("./explanation.functions");
+      return await explainMatchOnServer({ data: { attendeeId, sponsorId } });
+    } catch {
+      return preview(context.data.fallback);
+    }
   },
 };
