@@ -6,7 +6,7 @@ Meridian Connect is a Product Lead take-home prototype for FutureProofing. It us
 
 1. **Discover sponsors** at `/`. Select a synthetic attendee to see three organic recommendations and, when eligible, a separate sponsored Platinum placement.
 2. **Browse the directory** at `/directory`. Explore approved sponsor information without personalization. Turning personalized discovery off opens this view without running the matcher.
-3. **Review introductions** at `/introductions`. Request a synthetic introduction after reviewing the proposed contact fields and granting permission for that sponsor. Review saved requests or revoke consent for a sponsor in My introductions.
+3. **Review introductions** at `/introductions`. Request a synthetic introduction after reviewing the proposed contact fields and granting permission for that sponsor. Review sponsor responses or revoke consent in My Introductions. In **Sponsor Inbox** at `/sponsor-inbox`, select a synthetic sponsor and respond to requests addressed to that sponsor.
 
 ## Milestone 1
 
@@ -24,12 +24,7 @@ Each review starts with an unchecked box. The attendee authorizes four synthetic
 
 The versioned `meridian-connect:introductions` entry in `localStorage` stores request IDs, attendee and sponsor IDs, timestamps, authorized field names, and grant and revocation events. History gets field values from the synthetic fixture. After revocation, the old request stays visible and the sidebar counts only active requests for the selected attendee. Another request to the same sponsor requires a new authorization. A refresh reloads saved history and restores the default attendee and discovery toggle.
 
-All writes are local to this browser. The workflow has no sponsor-facing endpoint or messaging integration. Browser-local data is editable and can be cleared or blocked. It does not establish production identity, multi-user authorization, or production-grade consent enforcement.
-
-Select **Reset demo** to clear saved requests and consent events and return to Alex Morgan with discovery enabled.
-
-- **Demo A**. Reset, open Stackline’s introduction review, and verify that confirmation is initially disabled. Check the consent box and confirm. Select **View My Introductions** from the confirmation to see the saved request and updated active count. Refresh to see the request persist.
-- **Demo C**. Start with a saved Demo A request. Revoke Stackline’s consent in My introductions. The record stays visible as **Consent revoked** and leaves the active count. Open a new review for Stackline and check the initially unchecked box to save a new request.
+All writes are local to this browser. Browser-local data is editable and can be cleared or blocked. It does not establish production identity, multi-user authorization, or production-grade consent enforcement.
 
 ## Milestone 3 · Evidence-grounded match explanations
 
@@ -46,6 +41,24 @@ Local live verification confirmed that Stackline and Relayworks updated automati
 For local AI verification, inject `OPENAI_API_KEY` into the server process with your local secret manager or shell, then run `npm run dev`. Use the variable as-is without a `VITE_` prefix. `MATCH_EXPLANATION_TIMEOUT_MS` is optional and defaults to 4,000 ms, with accepted values from 1 to 10,000 ms.
 
 The Vercel setup below describes how to provide `OPENAI_API_KEY` to the explanation server function.
+
+## Milestone 5 · Sponsor Inbox
+
+Select a demo sponsor in **Sponsor Inbox** to see requests addressed to that persona. The selector is independent of the attendee and starts unselected on reload. The inbox begins empty. Submitting records an attendee's request. Accepting or declining records the sponsor persona's one-time response and the time of that response. My Introductions reflects that response in the same browser. These actions do not deliver messages or represent qualified leads, scheduled meetings, or actual sponsor engagement.
+
+Request disposition is **Submitted**, **Accepted**, or **Declined**. Consent is tracked separately. Submitted and accepted requests count as active while consent is active. A declined request is closed and remains in history. It blocks a duplicate while its consent is active. There is no appeal or resubmission from a declined card. After revoking consent, the attendee can start a separate request with fresh authorization. The inbox counts only consent-active submitted requests as awaiting a response. Accepted and declined counts reflect historical dispositions.
+
+The inbox shows only the name, email, role and company authorized for the selected sponsor, alongside a declared need or interest. Revocation hides all these fields, the opportunity explanation, and the response buttons. The historical date and disposition remain visible. Revocation cannot undo information previously seen. Sponsor selection demonstrates the workflow with synthetic records in one browser. There is no production authentication, delivery, or cross-device sync.
+
+The storage key is unchanged. Version 1 records are read as Submitted, preserving their IDs, timestamps, and consent events. The next successful write saves version 2 and records the disposition and response time for accepted or declined requests. Unreadable or unsupported storage is left intact until the user chooses to reset. **Reset demo** clears requests, consent events and dispositions, and restores the default attendee, discovery setting and unselected sponsor.
+
+**Why this opportunity?** appears immediately using a deterministic evidence preview. The browser-local service checks the selected sponsor and the stored consent before requesting a model explanation and before returning the response. The existing server function accepts an allowlisted synthetic evidence payload for this mode. It receives declared priorities and approved sponsor facts with evidence references, with no contact fields, request IDs, consent events, or history. The server can validate that evidence matches the synthetic catalog. It has no access to browser-local records and cannot authenticate the selected persona. The same server-side GPT-4.1 mini integration validates the cited evidence and screens for detectable commercial claims. Successful responses are cached by evidence and prompt version within each server instance. A revoked record never displays a cached explanation. The preview remains if the model is unavailable, abstains, or returns unusable text. [Sponsor prompt and validation](docs/ai-prompts.md#sponsor-opportunity-explanations--revision-1)
+
+### Demo journeys
+
+- **A · Acceptance.** Reset, select Alex Morgan, and open Stackline in Discover Sponsors. Review **Why this match?**, then submit with the initially unchecked consent box. In Sponsor Inbox, select Stackline, check the authorized contact details and **Why this opportunity?**, and accept. My Introductions shows **Accepted** after a refresh. The discovery card still shows **Introduction requested**.
+- **B · Sponsor-neutral ranking.** Select Jamie Wilson. Relayworks (0.675094), Dataloom (0.583086), and Stackline (0.541711) appear organically. Nexora (0.519190) appears separately as featured Platinum. A sponsor cannot appear in both placements.
+- **C · Revocation.** Submit an introduction and verify it appears for the right sponsor. Revoke consent in My Introductions. The sponsor sees the historical status and dates without contact details, opportunity text, or actions. Choose a different sponsor to verify isolation. Returning to discovery and opening another request requires fresh consent.
 
 ## Local development
 

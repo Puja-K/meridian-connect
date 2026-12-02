@@ -55,10 +55,10 @@ function IntroductionButton({
   className: string;
 }) {
   const { history } = useDemo();
-  const requested = history.some(
-    (request) => request.sponsorId === sponsor.id && request.status !== "revoked",
+  const request = history.find(
+    (request) => request.sponsorId === sponsor.id && request.consent === "active",
   );
-  const disabled = requested || !enabled || sponsor.approvalStatus !== "approved";
+  const disabled = !!request || !enabled || sponsor.approvalStatus !== "approved";
 
   return (
     <Button
@@ -68,8 +68,16 @@ function IntroductionButton({
       disabled={disabled}
       onClick={disabled ? undefined : () => onIntroduce(sponsor)}
     >
-      {requested ? "Introduction requested" : "Request introduction"}
-      {requested ? <Check aria-hidden="true" /> : <ArrowRight aria-hidden="true" />}
+      {request?.disposition === "declined"
+        ? "Introduction declined"
+        : request
+          ? "Introduction requested"
+          : "Request introduction"}
+      {request?.disposition === "declined" ? null : request ? (
+        <Check aria-hidden="true" />
+      ) : (
+        <ArrowRight aria-hidden="true" />
+      )}
     </Button>
   );
 }

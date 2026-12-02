@@ -75,7 +75,7 @@ describe("Synthetic product constraints", () => {
     expect(result).toMatchObject({
       state: "success",
       mode: "synthetic-local",
-      data: { status: "requested", synthetic: true },
+      data: { consent: "active", disposition: "submitted", synthetic: true },
     });
     expect(store.getSnapshot().history).toHaveLength(1);
   });

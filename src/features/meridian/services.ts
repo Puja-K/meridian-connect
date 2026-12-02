@@ -102,7 +102,10 @@ export const sponsorServices: Pick<
     if (context.state !== "success") return context;
     try {
       const { explainMatchOnServer } = await import("./explanation.functions");
-      return await explainMatchOnServer({ data: { attendeeId, sponsorId } });
+      const result = await explainMatchOnServer({ data: { attendeeId, sponsorId } });
+      return result.state === "success"
+        ? { ...result, data: { ...result.data, attendeeId, sponsorId } }
+        : result;
     } catch {
       return preview(context.data.fallback);
     }

@@ -4,6 +4,7 @@ import {
   ArrowUpRight,
   Compass,
   Handshake,
+  Inbox,
   Grid2X2,
   RotateCcw,
   FlaskConical,
@@ -13,6 +14,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { useDemo } from "./context";
+import { isActiveIntroduction } from "./types";
 export function initials(name: string) {
   return name
     .split(" ")
@@ -24,7 +26,7 @@ export function MeridianShell() {
   const [resetFailed, setResetFailed] = useState(false);
   const resetDemo = () => setResetFailed(!reset());
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const count = history.filter((i) => i.status !== "revoked").length;
+  const count = history.filter(isActiveIntroduction).length;
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -54,6 +56,13 @@ export function MeridianShell() {
             <Grid2X2 size={18} />
             Sponsor directory
           </Link>
+          <Link
+            to="/sponsor-inbox"
+            className={`nav-link ${pathname === "/sponsor-inbox" ? "active" : ""}`}
+          >
+            <Inbox size={18} />
+            Sponsor Inbox
+          </Link>
         </nav>
         <div className="sidebar-bottom">
           <div className="demo-label">
@@ -63,7 +72,7 @@ export function MeridianShell() {
           <p className="text-xs text-muted-foreground leading-relaxed mt-3 mb-5">
             Synthetic data. Real possibilities.
             <br />
-            No contact details are shared.
+            No contact details leave this browser.
           </p>
           <label
             className="flex items-center justify-between gap-2 text-xs mb-5"

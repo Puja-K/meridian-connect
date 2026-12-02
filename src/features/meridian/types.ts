@@ -52,14 +52,37 @@ export interface ConsentInput {
   fields: ContactFields;
   authorization?: symbol | undefined;
 }
-export interface Introduction {
+export type SponsorDisposition =
+  { disposition: "submitted" } | { disposition: "accepted" | "declined"; dispositionAt: string };
+export type Introduction = SponsorDisposition & {
   id: string;
   attendeeId: string;
   sponsorId: string;
-  status: "requested" | "accepted" | "revoked";
+  consent: "active" | "revoked";
   requestedAt: string;
   sharedFields: ContactFields;
   synthetic: boolean;
+};
+export type SponsorInboxRequest = SponsorDisposition & {
+  id: string;
+  requestedAt: string;
+} & (
+    | { consent: "revoked" }
+    | { consent: "active"; contact: ContactFields; opportunity: OpportunityExplanation }
+  );
+export type OpportunityExplanation = Omit<MatchExplanation, "attendeeId" | "sponsorId">;
+
+export function isActiveIntroduction(record: Introduction) {
+  return record.consent === "active" && record.disposition !== "declined";
+}
+
+export function introductionStatus(
+  record: { consent: Introduction["consent"] } & SponsorDisposition,
+) {
+  if (record.consent === "revoked") return "Consent revoked";
+  if (record.disposition === "accepted") return "Accepted";
+  if (record.disposition === "declined") return "Declined";
+  return "Request submitted";
 }
 export type ServiceResult<T> =
   | {
