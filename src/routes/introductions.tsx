@@ -15,6 +15,7 @@ import { SponsorMark } from "@/features/meridian/sponsor-card";
 import { AttendeeProfile } from "@/features/meridian/attendee-profile";
 import { PageFooter } from "@/features/meridian/shell";
 import type { Introduction, UIState } from "@/features/meridian/types";
+import { introductionStatus, isActiveIntroduction } from "@/features/meridian/types";
 export const Route = createFileRoute("/introductions")({
   head: () => ({
     meta: [
@@ -41,7 +42,7 @@ function Introductions() {
 }
 function IntroductionHistory() {
   const { attendee, history } = useDemo();
-  const active = history.filter(({ status }) => status !== "revoked").length;
+  const active = history.filter(isActiveIntroduction).length;
   return (
     <>
       <div className="page-heading">
@@ -130,21 +131,30 @@ function HistoryItem({ introduction }: { introduction: Introduction }) {
             })}
           </div>
         </div>
-        <span className={`tier status ${introduction.status === "requested" ? "Gold" : ""}`}>
+        <span className={`tier status ${isActiveIntroduction(introduction) ? "Gold" : ""}`}>
           <CircleDot size={10} />
-          {introduction.status === "revoked" ? "Consent revoked" : "Request saved"}
+          {introductionStatus(introduction)}
         </span>
       </div>
+      {introduction.disposition !== "submitted" && (
+        <p className="section-note mt-3">
+          {introduction.disposition === "accepted" ? "Accepted" : "Declined"} on{" "}
+          {new Date(introduction.dispositionAt).toLocaleDateString("en-US", {
+            dateStyle: "medium",
+            timeZone: "UTC",
+          })}
+        </p>
+      )}
       <div className="history-bottom">
         <div className="text-xs text-muted-foreground leading-relaxed">
           <span className="font-medium text-foreground">
-            {introduction.status === "revoked"
+            {introduction.consent === "revoked"
               ? "Previously authorized contact details"
               : "Authorized contact details"}
           </span>
           <div>Name · Email address · Role · Company</div>
         </div>
-        {introduction.status !== "revoked" && (
+        {introduction.consent === "active" && (
           <Button
             variant="outline"
             size="sm"

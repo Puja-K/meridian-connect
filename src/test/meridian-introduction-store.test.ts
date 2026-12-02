@@ -108,13 +108,14 @@ describe("Browser-local introduction service", () => {
     });
     if (result.state !== "success") throw new Error(result.message);
     expect(stored()).toEqual({
-      version: 1,
+      version: 2,
       requests: [
         {
           id: result.data.id,
           attendeeId: "a1",
           sponsorId: "s1",
           requestedAt: result.data.requestedAt,
+          disposition: "submitted",
         },
       ],
       consentEvents: [
@@ -139,7 +140,7 @@ describe("Browser-local introduction service", () => {
     const unusedGrant = consent(store, "s1");
     expect(await store.services.revokeSponsorConsent("a1", "s1")).toMatchObject({
       state: "success",
-      data: { sponsorId: "s1", status: "revoked" },
+      data: { sponsorId: "s1", consent: "revoked" },
     });
     expect(stored().consentEvents[2]).toMatchObject({
       type: "revoked",
@@ -157,9 +158,9 @@ describe("Browser-local introduction service", () => {
     ).toMatchObject({
       state: "success",
     });
-    expect((await history(store)).map(({ sponsorId, status }) => [sponsorId, status])).toEqual([
-      ["s1", "requested"],
-      ["s2", "requested"],
+    expect((await history(store)).map(({ sponsorId, consent }) => [sponsorId, consent])).toEqual([
+      ["s1", "active"],
+      ["s2", "active"],
       ["s1", "revoked"],
     ]);
   });
@@ -172,7 +173,7 @@ describe("Browser-local introduction service", () => {
       state: "denied",
       code: "INELIGIBLE",
     });
-    expect(await history(store)).toMatchObject([{ status: "requested" }]);
+    expect(await history(store)).toMatchObject([{ consent: "active", disposition: "submitted" }]);
   });
 
   it("reads persisted, isolated histories after a simulated reload", async () => {
@@ -185,11 +186,13 @@ describe("Browser-local introduction service", () => {
     expect(reloaded.getServerSnapshot().history).toEqual([]);
     connect(reloaded);
     expect(reloaded.getSnapshot().history).toMatchObject([
-      { attendeeId: "a1", status: "requested" },
+      { attendeeId: "a1", consent: "active", disposition: "submitted" },
     ]);
     reloaded.setAttendeeId("a2");
     expect(reloaded.getSnapshot().history).toEqual(await history(reloaded, "a2"));
-    expect(reloaded.getSnapshot().history).toMatchObject([{ attendeeId: "a2", status: "revoked" }]);
+    expect(reloaded.getSnapshot().history).toMatchObject([
+      { attendeeId: "a2", consent: "revoked" },
+    ]);
   });
 
   it("blocks duplicate active requests from repeated submits or separate grants", async () => {
@@ -244,7 +247,7 @@ describe("Browser-local introduction service", () => {
     localStorage.removeItem("other-app");
   });
 
-  it.each(["{", '{"version":2,"requests":[],"consentEvents":[]}'])(
+  it.each(["{", '{"version":3,"requests":[],"consentEvents":[]}'])(
     "loads malformed or unsupported history safely",
     async (raw) => {
       localStorage.setItem(INTRODUCTION_STORAGE_KEY, raw);
@@ -254,8 +257,10 @@ describe("Browser-local introduction service", () => {
       expect(
         await store.services.requestIntroduction("a1", "s1", consent(store, "s1")),
       ).toMatchObject({
-        state: "success",
+        state: "error",
       });
+      expect(localStorage.getItem(INTRODUCTION_STORAGE_KEY)).toBe(raw);
+      expect(store.reset()).toBe(true);
     },
   );
 
@@ -279,7 +284,7 @@ describe("Browser-local introduction service", () => {
       state: "error",
       code: "STORAGE_UNAVAILABLE",
     });
-    expect(await history(store)).toMatchObject([{ status: "requested" }]);
+    expect(await history(store)).toMatchObject([{ consent: "active", disposition: "submitted" }]);
   });
 
   it("returns safe defaults when reads are blocked or window is absent", async () => {
@@ -303,5 +308,147 @@ describe("Browser-local introduction service", () => {
     expect(serverStore.reset()).toBe(false);
     expect(getItem).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
+  });
+});
+
+describe("Sponsor inbox service", () => {
+  async function submit(store: Store, sponsorId = "s1") {
+    const result = await store.services.requestIntroduction(
+      "a1",
+      sponsorId,
+      consent(store, sponsorId),
+    );
+    if (result.state !== "success") throw new Error(result.message);
+    return result.data;
+  }
+
+  it("migrates version-one records without changing the request ID, date or consent history", async () => {
+    const firstStore = createIntroductionStore();
+    const active = await submit(firstStore, "s1");
+    const revoked = await submit(firstStore, "s2");
+    await firstStore.services.revokeSponsorConsent("a1", "s2");
+    const current = stored();
+    const legacy = {
+      version: 1,
+      requests: [active, revoked].map(({ id, attendeeId, sponsorId, requestedAt }) => ({
+        id,
+        attendeeId,
+        sponsorId,
+        requestedAt,
+      })),
+      consentEvents: current.consentEvents,
+    };
+    localStorage.setItem(INTRODUCTION_STORAGE_KEY, JSON.stringify(legacy));
+    const store = createIntroductionStore();
+    connect(store);
+    expect(store.getSnapshot().history).toMatchObject([
+      {
+        id: revoked.id,
+        requestedAt: revoked.requestedAt,
+        disposition: "submitted",
+        consent: "revoked",
+      },
+      {
+        id: active.id,
+        requestedAt: active.requestedAt,
+        disposition: "submitted",
+        consent: "active",
+      },
+    ]);
+    expect(stored()).toEqual(legacy);
+    store.setSponsorId("s1");
+    expect(await store.sponsorInbox.respond(active.id, "accepted")).toMatchObject({
+      state: "success",
+    });
+    expect(stored()).toMatchObject({ version: 2, consentEvents: legacy.consentEvents });
+  });
+
+  it("scopes requests and writes to the selected sponsor, persists dispositions and resets", async () => {
+    const store = createIntroductionStore();
+    expect(store.getSnapshot().inbox).toEqual([]);
+    const first = await submit(store, "s1");
+    const second = await submit(store, "s2");
+    store.setAttendeeId("a2");
+    store.setSponsorId("s1");
+    expect(store.getSnapshot().inbox).toMatchObject([{ id: first.id, contact: canonicalFields }]);
+    const before = stored();
+    for (const id of [second.id, "missing"]) {
+      expect(await store.sponsorInbox.respond(id, "accepted")).toMatchObject({ state: "denied" });
+      expect(await store.sponsorInbox.explain(id)).toBeUndefined();
+      expect(stored()).toEqual(before);
+    }
+    expect(await store.sponsorInbox.respond(first.id, "accepted")).toMatchObject({
+      state: "success",
+    });
+    const accepted = stored();
+    for (const disposition of ["accepted", "declined"] as const) {
+      expect(await store.sponsorInbox.respond(first.id, disposition)).toMatchObject({
+        state: "denied",
+      });
+      expect(stored()).toEqual(accepted);
+    }
+    store.setSponsorId("s2");
+    expect(store.getSnapshot().inbox).toMatchObject([{ id: second.id, disposition: "submitted" }]);
+    expect(await store.sponsorInbox.respond(second.id, "declined")).toMatchObject({
+      state: "success",
+    });
+    const reloaded = createIntroductionStore();
+    connect(reloaded);
+    expect(reloaded.getSnapshot().history).toMatchObject([
+      { id: second.id, disposition: "declined", dispositionAt: expect.any(String) },
+      { id: first.id, disposition: "accepted", dispositionAt: expect.any(String) },
+    ]);
+    reloaded.setSponsorId("s2");
+    expect(reloaded.getSnapshot().inbox).toMatchObject([
+      { id: second.id, disposition: "declined" },
+    ]);
+    expect(reloaded.reset()).toBe(true);
+    expect(reloaded.getSnapshot()).toMatchObject({ sponsorId: "", inbox: [], history: [] });
+    expect(stored()).toBeNull();
+  });
+
+  it("keeps declined requests closed until revocation and removes sponsor access while retaining disposition", async () => {
+    const store = createIntroductionStore();
+    const record = await submit(store);
+    store.setSponsorId("s1");
+    await store.sponsorInbox.respond(record.id, "declined");
+    const stale = consent(store, "s1");
+    expect(await store.services.requestIntroduction("a1", "s1", stale)).toMatchObject({
+      code: "ALREADY_REQUESTED",
+    });
+    expect(await store.services.revokeSponsorConsent("a1", "s1")).toMatchObject({
+      data: { disposition: "declined", consent: "revoked" },
+    });
+    expect(store.getSnapshot().inbox).toEqual([
+      {
+        id: record.id,
+        disposition: "declined",
+        consent: "revoked",
+        requestedAt: record.requestedAt,
+        dispositionAt: expect.any(String),
+      },
+    ]);
+    const before = stored();
+    expect(await store.sponsorInbox.respond(record.id, "accepted")).toMatchObject({
+      state: "denied",
+    });
+    expect(await store.sponsorInbox.explain(record.id)).toBeUndefined();
+    expect(stored()).toEqual(before);
+    expect(await store.services.requestIntroduction("a1", "s1", stale)).toMatchObject({
+      code: "CONSENT_REQUIRED",
+    });
+    expect((await submit(store)).id).not.toBe(record.id);
+  });
+
+  it("denies a first sponsor action after pending consent has been revoked", async () => {
+    const store = createIntroductionStore();
+    const record = await submit(store);
+    store.setSponsorId("s1");
+    await store.services.revokeSponsorConsent("a1", "s1");
+    const before = stored();
+    expect(await store.sponsorInbox.respond(record.id, "declined")).toMatchObject({
+      state: "denied",
+    });
+    expect(stored()).toEqual(before);
   });
 });

@@ -20,17 +20,19 @@ interface DemoContextValue {
   reset: Store["reset"];
   resetVersion: number;
   introductions: Store["services"];
+  sponsorId: string;
+  sponsorRevision: number;
+  inbox: ReturnType<Store["getSnapshot"]>["inbox"];
+  setSponsorId: Store["setSponsorId"];
+  sponsorInbox: Store["sponsorInbox"];
   authorize: Store["authorize"];
   cancelAuthorization: Store["cancelAuthorization"];
 }
 const DemoContext = createContext<DemoContextValue | null>(null);
 export function DemoProvider({ children }: { children: ReactNode }) {
   const [store] = useState(createIntroductionStore);
-  const { attendeeId, history, enabled, resetVersion } = useSyncExternalStore(
-    store.subscribe,
-    store.getSnapshot,
-    store.getServerSnapshot,
-  );
+  const { attendeeId, history, enabled, resetVersion, sponsorId, inbox, sponsorRevision } =
+    useSyncExternalStore(store.subscribe, store.getSnapshot, store.getServerSnapshot);
   useEffect(() => store.connect(), [store]);
   const attendee = attendees.find((a) => a.id === attendeeId);
   if (!attendee) return null;
@@ -45,6 +47,11 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         resetVersion,
         reset: store.reset,
         introductions: store.services,
+        sponsorId,
+        sponsorRevision,
+        inbox,
+        setSponsorId: store.setSponsorId,
+        sponsorInbox: store.sponsorInbox,
         authorize: store.authorize,
         cancelAuthorization: store.cancelAuthorization,
       }}

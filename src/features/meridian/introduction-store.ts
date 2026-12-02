@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { attendees, contactFields, sponsors } from "./data";
-import type { Introduction, ServiceResult, SponsorServices } from "./types";
+import { buildExplanationEvidence, fallbackOpportunity } from "./explanation-evidence";
+import type { Introduction, ServiceResult, SponsorServices, SponsorInboxRequest } from "./types";
 
 export const INTRODUCTION_STORAGE_KEY = "meridian-connect:introductions";
 const requestSchema = z.object({
@@ -32,10 +33,18 @@ const eventSchema = z.discriminatedUnion("type", [
     at: z.iso.datetime(),
   }),
 ]);
-const storageSchema = z.object({
+const legacySchema = z.object({
   version: z.literal(1),
   requests: z.array(requestSchema),
   consentEvents: z.array(eventSchema),
+});
+const dispositionSchema = z.discriminatedUnion("disposition", [
+  z.object({ disposition: z.literal("submitted") }),
+  z.object({ disposition: z.enum(["accepted", "declined"]), dispositionAt: z.iso.datetime() }),
+]);
+const storageSchema = legacySchema.extend({
+  version: z.literal(2),
+  requests: z.array(z.intersection(requestSchema, dispositionSchema)),
 });
 type StoredState = z.infer<typeof storageSchema>;
 type IntroductionServices = Pick<
@@ -43,12 +52,15 @@ type IntroductionServices = Pick<
   "requestIntroduction" | "revokeSponsorConsent" | "getIntroductionHistory"
 >;
 
-const emptyState: StoredState = { version: 1, requests: [], consentEvents: [] };
+const emptyState: StoredState = { version: 2, requests: [], consentEvents: [] };
 const initialSnapshot = {
   attendeeId: "a1",
+  sponsorId: "",
+  sponsorRevision: 0,
   enabled: true,
   resetVersion: 0,
   history: [] as Introduction[],
+  inbox: [] as SponsorInboxRequest[],
 };
 
 function historyFor(state: StoredState, attendeeId: string): Introduction[] {
@@ -75,13 +87,48 @@ function historyFor(state: StoredState, attendeeId: string): Introduction[] {
       return [
         {
           ...record,
-          status: revoked.has(key) ? ("revoked" as const) : ("requested" as const),
+          consent: revoked.has(key) ? ("revoked" as const) : ("active" as const),
           sharedFields: contactFields(attendee),
           synthetic: true,
         },
       ];
     })
     .reverse();
+}
+
+function sponsorEvidence(attendeeId: string, sponsorId: string) {
+  const attendee = attendees.find(({ id }) => id === attendeeId);
+  const sponsor = sponsors.find(
+    ({ id, approvalStatus }) => id === sponsorId && approvalStatus === "approved",
+  );
+  return attendee && sponsor ? buildExplanationEvidence(attendee, sponsor) : undefined;
+}
+
+function inboxFor(state: StoredState, sponsorId: string): SponsorInboxRequest[] {
+  if (!sponsorId) return [];
+  return attendees
+    .flatMap(({ id }) =>
+      historyFor(state, id).flatMap((record): SponsorInboxRequest[] => {
+        if (record.sponsorId !== sponsorId) return [];
+        const { id: requestId, requestedAt } = record;
+        const disposition =
+          record.disposition === "submitted"
+            ? { disposition: record.disposition }
+            : { disposition: record.disposition, dispositionAt: record.dispositionAt };
+        const entry = { id: requestId, requestedAt, ...disposition };
+        const evidence = sponsorEvidence(id, sponsorId);
+        if (record.consent !== "active" || !evidence) return [{ ...entry, consent: "revoked" }];
+        return [
+          {
+            ...entry,
+            consent: "active",
+            contact: record.sharedFields,
+            opportunity: fallbackOpportunity(evidence),
+          },
+        ];
+      }),
+    )
+    .sort((a, b) => b.requestedAt.localeCompare(a.requestedAt));
 }
 
 function denied(code: string, message: string): ServiceResult<never> {
@@ -105,9 +152,13 @@ export function createIntroductionStore() {
   let authorization:
     { token: symbol; attendeeId: string; sponsorId: string; revision: number } | undefined;
 
-  function publish(changes: Partial<Omit<typeof initialSnapshot, "history">> = {}) {
+  function publish(changes: Partial<Omit<typeof initialSnapshot, "history" | "inbox">> = {}) {
     const next = { ...snapshot, ...changes };
-    snapshot = { ...next, history: historyFor(state, next.attendeeId) };
+    snapshot = {
+      ...next,
+      history: historyFor(state, next.attendeeId),
+      inbox: inboxFor(state, next.sponsorId),
+    };
     listeners.forEach((listener) => listener());
   }
 
@@ -116,10 +167,22 @@ export function createIntroductionStore() {
     try {
       const raw = window.localStorage.getItem(INTRODUCTION_STORAGE_KEY);
       if (raw === null) return emptyState;
-      const parsed = storageSchema.safeParse(JSON.parse(raw));
-      return parsed.success ? parsed.data : emptyState;
-    } catch (error) {
-      return error instanceof SyntaxError ? emptyState : null;
+      const data: unknown = JSON.parse(raw);
+      const parsed = storageSchema.safeParse(data);
+      if (parsed.success) return parsed.data;
+      const legacy = legacySchema.safeParse(data);
+      return legacy.success
+        ? {
+            version: 2 as const,
+            requests: legacy.data.requests.map((request) => ({
+              ...request,
+              disposition: "submitted" as const,
+            })),
+            consentEvents: legacy.data.consentEvents,
+          }
+        : null;
+    } catch {
+      return null;
     }
   }
 
@@ -141,12 +204,9 @@ export function createIntroductionStore() {
     ).length;
   }
 
-  function refresh() {
-    const loaded = load();
-    if (loaded) {
-      state = loaded;
-      publish();
-    }
+  function refresh(changes: Parameters<typeof publish>[0] = {}) {
+    state = load() ?? emptyState;
+    publish(changes);
   }
 
   const services: IntroductionServices = {
@@ -182,12 +242,12 @@ export function createIntroductionStore() {
       if (!current) return storageError();
       if (
         historyFor(current, attendeeId).some(
-          (record) => record.sponsorId === sponsorId && record.status === "requested",
+          (record) => record.sponsorId === sponsorId && record.consent === "active",
         )
       ) {
         return denied(
           "ALREADY_REQUESTED",
-          "An active request for this sponsor is already in My introductions.",
+          "A request with consent for this sponsor is already in My introductions.",
         );
       }
       if (authorization.revision !== pairRevision(current, attendeeId, sponsorId)) {
@@ -199,10 +259,11 @@ export function createIntroductionStore() {
       }
       const requestedAt = new Date().toISOString();
       const record = {
-        id: `request-${current.requests.length + 1}`,
+        id: `request-${crypto.randomUUID()}`,
         attendeeId,
         sponsorId,
         requestedAt,
+        disposition: "submitted" as const,
       };
       const next: StoredState = {
         ...current,
@@ -223,7 +284,7 @@ export function createIntroductionStore() {
       authorization = undefined;
       return saved({
         ...record,
-        status: "requested",
+        consent: "active",
         sharedFields: contactFields(attendee),
         synthetic: true,
       });
@@ -234,7 +295,7 @@ export function createIntroductionStore() {
       const current = load();
       if (!current) return storageError();
       const active = historyFor(current, attendeeId).find(
-        (record) => record.sponsorId === sponsorId && record.status === "requested",
+        (record) => record.sponsorId === sponsorId && record.consent === "active",
       );
       if (!active)
         return denied("NO_ACTIVE_CONSENT", "There is no active consent for this sponsor.");
@@ -253,15 +314,81 @@ export function createIntroductionStore() {
       };
       if (!save(next)) return storageError();
       if (authorization?.sponsorId === sponsorId) authorization = undefined;
-      return saved({ ...active, status: "revoked" });
+      return saved({ ...active, consent: "revoked" });
     },
     async getIntroductionHistory(attendeeId) {
       return saved(historyFor(state, attendeeId));
     },
   };
 
+  function ownedRequest(current: StoredState, requestId: string) {
+    if (!snapshot.sponsorId) return undefined;
+    const request = current.requests.find(
+      ({ id, sponsorId }) => id === requestId && sponsorId === snapshot.sponsorId,
+    );
+    return request && historyFor(current, request.attendeeId).find(({ id }) => id === requestId);
+  }
+
+  const sponsorInbox = {
+    async respond(requestId: string, disposition: "accepted" | "declined") {
+      const current = load();
+      if (!current) return storageError();
+      const request = ownedRequest(current, requestId);
+      if (
+        !request ||
+        request.consent !== "active" ||
+        request.disposition !== "submitted" ||
+        !sponsorEvidence(request.attendeeId, request.sponsorId) ||
+        (disposition !== "accepted" && disposition !== "declined")
+      )
+        return denied(
+          "RESPONSE_UNAVAILABLE",
+          "This request is no longer available for a response.",
+        );
+
+      const dispositionAt = new Date().toISOString();
+      const next = {
+        ...current,
+        requests: current.requests.map((record) =>
+          record.id === requestId ? { ...record, disposition, dispositionAt } : record,
+        ),
+      };
+      if (!save(next)) return storageError();
+      return saved(disposition);
+    },
+    async explain(requestId: string) {
+      const revision = snapshot.sponsorRevision;
+      const current = load();
+      if (!current) return undefined;
+      const request = ownedRequest(current, requestId);
+      if (request?.consent !== "active") return undefined;
+      const evidence = sponsorEvidence(request.attendeeId, request.sponsorId);
+      if (!evidence) return undefined;
+      try {
+        const { explainMatchOnServer } = await import("./explanation.functions");
+        function stillAuthorized() {
+          const latest = load();
+          const record = latest && ownedRequest(latest, requestId);
+          return (
+            revision === snapshot.sponsorRevision &&
+            record?.consent === "active" &&
+            record.requestedAt === request?.requestedAt &&
+            record.attendeeId === request?.attendeeId
+          );
+        }
+        if (!stillAuthorized()) return undefined;
+        const result = await explainMatchOnServer({ data: { opportunity: evidence } });
+        if (stillAuthorized() && result.state === "success") return result.data;
+      } catch {
+        // The inbox already displays the deterministic explanation while consent is active.
+      }
+      return undefined;
+    },
+  };
+
   return {
     services,
+    sponsorInbox,
     getSnapshot: () => snapshot,
     getServerSnapshot: () => initialSnapshot,
     subscribe(listener: () => void) {
@@ -274,7 +401,14 @@ export function createIntroductionStore() {
       if (typeof window === "undefined") return;
       function onStorage(event: StorageEvent) {
         if (event.key !== INTRODUCTION_STORAGE_KEY && event.key !== null) return;
-        if (event.newValue === null) authorization = undefined;
+        if (event.newValue === null) {
+          authorization = undefined;
+          refresh({
+            resetVersion: snapshot.resetVersion + 1,
+            sponsorRevision: snapshot.sponsorRevision + 1,
+          });
+          return;
+        }
         refresh();
       }
       window.addEventListener("storage", onStorage);
@@ -286,6 +420,14 @@ export function createIntroductionStore() {
         return;
       authorization = undefined;
       publish({ attendeeId });
+    },
+    setSponsorId(sponsorId: string) {
+      if (
+        sponsorId === snapshot.sponsorId ||
+        (sponsorId && !sponsors.some(({ id }) => id === sponsorId))
+      )
+        return;
+      refresh({ sponsorId, sponsorRevision: snapshot.sponsorRevision + 1 });
     },
     setEnabled(enabled: boolean) {
       if (enabled === snapshot.enabled) return;
@@ -317,6 +459,8 @@ export function createIntroductionStore() {
       authorization = undefined;
       publish({
         attendeeId: initialSnapshot.attendeeId,
+        sponsorId: initialSnapshot.sponsorId,
+        sponsorRevision: snapshot.sponsorRevision + 1,
         enabled: true,
         resetVersion: snapshot.resetVersion + 1,
       });

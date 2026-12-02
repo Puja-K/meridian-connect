@@ -15,11 +15,16 @@ import { MeridianShell } from "@/features/meridian/shell";
 import { Route as DiscoveryRoute } from "@/routes/index";
 import { Route as DirectoryRoute } from "@/routes/directory";
 import { Route as HistoryRoute } from "@/routes/introductions";
+import { Route as SponsorInboxRoute } from "@/routes/sponsor-inbox";
+import { explainMatchOnServer } from "@/features/meridian/explanation.functions";
+
+vi.mock("@/features/meridian/explanation.functions", () => ({ explainMatchOnServer: vi.fn() }));
 
 beforeEach(() => localStorage.removeItem(INTRODUCTION_STORAGE_KEY));
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.mocked(explainMatchOnServer).mockReset();
 });
 
 function AttendeeControls() {
@@ -48,6 +53,7 @@ async function renderDemo(path = "/") {
     { path: "/", route: DiscoveryRoute },
     { path: "/directory", route: DirectoryRoute },
     { path: "/introductions", route: HistoryRoute },
+    { path: "/sponsor-inbox", route: SponsorInboxRoute },
   ].map(({ path, route }) => {
     const component = route.options.component;
     if (!component) throw new Error("Missing route for " + path);
@@ -135,7 +141,7 @@ describe("Introduction journeys", () => {
       "Your introduction request for Stackline has been saved. You can review it in My Introductions.",
     );
     fireEvent.click(within(saving.dialog).getByRole("link", { name: "View My Introductions" }));
-    expect(await screen.findByText("Request saved", { exact: true })).toBeInTheDocument();
+    expect(await screen.findByText("Request submitted", { exact: true })).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(historyLink(1)).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent(/^1\s*Active introduction request$/);
@@ -149,7 +155,7 @@ describe("Introduction journeys", () => {
     const reloaded = await sponsorCard("Stackline");
     expect(reloaded.getByRole("button", { name: "Introduction requested" })).toBeDisabled();
     fireEvent.click(historyLink(1));
-    expect(await screen.findByText("Request saved", { exact: true })).toBeInTheDocument();
+    expect(await screen.findByText("Request submitted", { exact: true })).toBeInTheDocument();
 
     fireEvent.click(screen.getAllByRole("button", { name: "Reset demo" })[0]!);
     expect(await screen.findByText("No introduction requests yet")).toBeInTheDocument();
@@ -168,7 +174,7 @@ describe("Introduction journeys", () => {
     await renderDemo();
     await saveRequest("Stackline");
     fireEvent.click(historyLink(1));
-    await screen.findByText("Request saved", { exact: true });
+    await screen.findByText("Request submitted", { exact: true });
     fireEvent.click(screen.getByRole("link", { name: "Discover sponsors" }));
     const card = await sponsorCard("Stackline");
     const requested = card.getByRole("button", { name: "Introduction requested" });
@@ -186,7 +192,7 @@ describe("Introduction journeys", () => {
     fireEvent.click(screen.getByRole("link", { name: "Discover sponsors" }));
     await saveRequest("Stackline");
     fireEvent.click(historyLink(1));
-    expect(await screen.findByText("Request saved", { exact: true })).toBeInTheDocument();
+    expect(await screen.findByText("Request submitted", { exact: true })).toBeInTheDocument();
     expect(screen.getByText("Consent revoked")).toBeInTheDocument();
   });
 
@@ -252,7 +258,7 @@ describe("Introduction journeys", () => {
       "Introduction request submitted",
     );
     fireEvent.click(within(dialog).getByRole("link", { name: "View My Introductions" }));
-    await screen.findByText("Request saved", { exact: true });
+    await screen.findByText("Request submitted", { exact: true });
     expect(screen.getByRole("status")).toHaveTextContent(/^1\s*Active introduction request$/);
   });
 
@@ -292,5 +298,96 @@ describe("Introduction journeys", () => {
     await waitFor(() => expect(container.textContent).toBe("1"));
     expect(getItem).toHaveBeenCalledWith(INTRODUCTION_STORAGE_KEY);
     expect(onRecoverableError).not.toHaveBeenCalled();
+  });
+});
+
+describe("Sponsor Inbox journey", () => {
+  const inboxLink = () => screen.getByRole("link", { name: "Sponsor Inbox" });
+  const chooseSponsor = (id: string) =>
+    fireEvent.change(screen.getByLabelText("Demo sponsor"), { target: { value: id } });
+
+  it("starts empty, accepts a recorded request without waiting for AI and shares status with the attendee", async () => {
+    await renderDemo("/sponsor-inbox");
+    chooseSponsor("s1");
+    expect(screen.getByText("No introduction requests yet.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("link", { name: "Discover sponsors" }));
+    await saveRequest("Stackline");
+    fireEvent.click(inboxLink());
+    await screen.findByRole("heading", { name: "Sponsor Inbox" });
+    expect(await screen.findByRole("heading", { name: "Alex Morgan" })).toBeInTheDocument();
+    expect(screen.getByText("alex.morgan@northstar.example")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Why this opportunity?" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Accept introduction" }));
+    expect(await screen.findByText("Introduction accepted.")).toBeInTheDocument();
+    expect(screen.getByText("Accepted introductions").nextElementSibling).toHaveTextContent("1");
+    expect(screen.queryByRole("button", { name: "Decline" })).not.toBeInTheDocument();
+    chooseSponsor("s2");
+    expect(screen.getByText("No introduction requests yet.")).toBeInTheDocument();
+    expect(screen.queryByText("alex.morgan@northstar.example")).not.toBeInTheDocument();
+    fireEvent.click(historyLink(1));
+    expect(await screen.findByText("Accepted", { exact: true })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("link", { name: "Discover sponsors" }));
+    expect(
+      (await sponsorCard("Stackline")).getByRole("button", { name: "Introduction requested" }),
+    ).toBeDisabled();
+  });
+
+  it("loads opportunity text automatically and discards a response arriving after revocation", async () => {
+    const summary =
+      "Cloud infrastructure could give your team a way to explore the attendee’s scaling needs.";
+    const explanation = {
+      source: "llm" as const,
+      summary,
+      matchedNeeds: [],
+      relevantCapabilities: [],
+      evidenceIds: [],
+    };
+    const reply = { state: "success" as const, mode: "live" as const, data: explanation };
+    let finish!: () => void;
+    const deferred = new Promise<typeof reply>((resolve) => {
+      finish = () => resolve(reply);
+    });
+    const rpc = vi.mocked(explainMatchOnServer);
+    rpc.mockImplementation(async ({ data }) =>
+      data && "opportunity" in data
+        ? deferred
+        : {
+            state: "error",
+            code: "TEST",
+            message: "Unavailable.",
+          },
+    );
+
+    await renderDemo();
+    await saveRequest("Stackline");
+    fireEvent.click(inboxLink());
+    await screen.findByLabelText("Demo sponsor");
+    chooseSponsor("s1");
+    await waitFor(() =>
+      expect(
+        rpc.mock.calls.some(([options]) => options?.data && "opportunity" in options.data),
+      ).toBe(true),
+    );
+    const data = rpc.mock.calls.find(
+      ([options]) => options?.data && "opportunity" in options.data,
+    )?.[0]?.data;
+    expect(JSON.stringify(data)).not.toMatch(/Alex Morgan|northstar|request-|consent|Platinum/i);
+
+    fireEvent.click(historyLink(1));
+    fireEvent.click(await screen.findByRole("button", { name: "Revoke consent" }));
+    await screen.findByText("Consent revoked", { exact: true });
+    await act(async () => finish());
+    fireEvent.click(inboxLink());
+    await screen.findByText("Consent revoked", { exact: true });
+    expect(screen.queryByText(summary)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { name: "Why this opportunity?" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("alex.morgan@northstar.example")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Accept introduction" })).not.toBeInTheDocument();
+    expect(screen.getByText("Awaiting response").nextElementSibling).toHaveTextContent("0");
+    expect(
+      rpc.mock.calls.filter(([options]) => options?.data && "opportunity" in options.data),
+    ).toHaveLength(1);
   });
 });

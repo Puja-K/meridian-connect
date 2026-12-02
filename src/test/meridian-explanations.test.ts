@@ -4,12 +4,15 @@ import { createIntroductionStore } from "@/features/meridian/introduction-store"
 import {
   buildExplanationEvidence,
   fallbackExplanation,
+  fallbackOpportunity,
 } from "@/features/meridian/explanation-evidence";
 import {
   createExplanationGenerator,
   explainDisplayedMatch,
+  explainSyntheticOpportunity,
 } from "@/features/meridian/explanation.server";
 import { sponsorServices } from "@/features/meridian/services";
+import type { OpportunityExplanation } from "@/features/meridian/types";
 
 const jamie = attendees.find(({ id }) => id === "a8")!;
 const relayworks = sponsors.find(({ id }) => id === "s5")!;
@@ -387,5 +390,94 @@ describe("Grounded match explanations", () => {
       }),
     ).toMatchObject({ state: "denied" });
     expect(store.getSnapshot().history).toEqual([]);
+  });
+});
+
+describe("Grounded sponsor opportunities", () => {
+  const stacklineEvidence = buildExplanationEvidence(attendees[0]!, sponsors[0]!);
+  const opportunity = {
+    evidence: stacklineEvidence,
+    fallback: fallbackOpportunity(stacklineEvidence),
+  };
+  const selection = {
+    priorityId: "attendee-need-1",
+    capabilityId: "sponsor-capability-1",
+    summary:
+      "The attendee wants to scale cloud infrastructure without raising operational overhead. A conversation could help your team assess how your cloud infrastructure capabilities fit those scaling requirements.",
+  };
+  const generate = () => createExplanationGenerator<OpportunityExplanation>("sponsor");
+
+  it("validates structured output, sends only evidence and reuses one successful completion", async () => {
+    openai.mockImplementation(async () => reply(JSON.stringify(selection)));
+    const explain = generate();
+    const results = await Promise.all([explain(opportunity), explain(opportunity)]);
+    expect(results[0]).toEqual(results[1]);
+    expect(results[0]).toMatchObject({
+      source: "llm",
+      summary: selection.summary,
+      matchedNeeds: [{ evidenceId: "attendee-need-1", text: attendees[0]!.needs[0] }],
+      relevantCapabilities: [{ evidenceId: "sponsor-capability-1", text: "Cloud infrastructure" }],
+    });
+    expect((await explain(opportunity)).source).toBe("llm");
+    expect(openai).toHaveBeenCalledTimes(1);
+    const body = JSON.parse(String(openai.mock.calls[0]![1].body));
+    expect(JSON.parse(body.messages[1].content)).toEqual(stacklineEvidence);
+    expect(body.messages[1].content).not.toMatch(
+      /Alex Morgan|Northstar|VP of Engineering|@|request-|consent|Platinum/i,
+    );
+  });
+
+  it.each([
+    { ...selection, capabilityId: "sponsor-capability-8" },
+    {
+      ...selection,
+      summary:
+        "The attendee has a budget for cloud infrastructure and could choose your team to scale their infrastructure.",
+    },
+    {
+      ...selection,
+      summary:
+        "To scale cloud infrastructure, the attendee could explore how your Kubernetes platform handles operational overhead.",
+    },
+    {
+      ...selection,
+      summary:
+        "Alex Morgan wants to scale cloud infrastructure, and your team could discuss operational overhead.",
+    },
+    {
+      ...selection,
+      summary:
+        "The attendee wants to scale cloud infrastructure, and your team could explain how it cuts costs by 40%.",
+    },
+  ])("uses fallback for unusable output %#", async (invalid) => {
+    openai.mockImplementation(async () => reply(JSON.stringify(invalid)));
+    expect(await generate()(opportunity)).toEqual(opportunity.fallback);
+  });
+
+  it("rejects non-fixture evidence without calling OpenAI", async () => {
+    expect(
+      await explainSyntheticOpportunity({
+        ...stacklineEvidence,
+        sponsorDescription: "Invented product",
+      }),
+    ).toMatchObject({ state: "denied", code: "INVALID_EVIDENCE" });
+    expect(openai).not.toHaveBeenCalled();
+  });
+
+  it("keeps fallback for API error, timeout, and missing credentials", async () => {
+    const explain = generate();
+    openai.mockResolvedValueOnce(new Response(null, { status: 429 }));
+    expect(await explain(opportunity)).toEqual(opportunity.fallback);
+    vi.stubEnv("MATCH_EXPLANATION_TIMEOUT_MS", "10");
+    openai.mockImplementationOnce(async (_url, init) => {
+      const signal = init.signal!;
+      return new Promise((_resolve, reject) =>
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true }),
+      );
+    });
+    expect(await explain(opportunity)).toEqual(opportunity.fallback);
+    vi.stubEnv("OPENAI_API_KEY", undefined);
+    expect(await explain(opportunity)).toEqual(opportunity.fallback);
+    expect(openai).toHaveBeenCalledTimes(2);
   });
 });

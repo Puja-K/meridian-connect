@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as DirectoryRouteImport } from './routes/directory'
 import { Route as IntroductionsRouteImport } from './routes/introductions'
+import { Route as SponsorInboxRouteImport } from './routes/sponsor-inbox'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -28,35 +29,44 @@ const IntroductionsRoute = IntroductionsRouteImport.update({
   path: '/introductions',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SponsorInboxRoute = SponsorInboxRouteImport.update({
+  id: '/sponsor-inbox',
+  path: '/sponsor-inbox',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/directory': typeof DirectoryRoute
   '/introductions': typeof IntroductionsRoute
+  '/sponsor-inbox': typeof SponsorInboxRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/directory': typeof DirectoryRoute
   '/introductions': typeof IntroductionsRoute
+  '/sponsor-inbox': typeof SponsorInboxRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/directory': typeof DirectoryRoute
   '/introductions': typeof IntroductionsRoute
+  '/sponsor-inbox': typeof SponsorInboxRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/directory' | '/introductions'
+  fullPaths: '/' | '/directory' | '/introductions' | '/sponsor-inbox'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/directory' | '/introductions'
-  id: '__root__' | '/' | '/directory' | '/introductions'
+  to: '/' | '/directory' | '/introductions' | '/sponsor-inbox'
+  id: '__root__' | '/' | '/directory' | '/introductions' | '/sponsor-inbox'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   DirectoryRoute: typeof DirectoryRoute
   IntroductionsRoute: typeof IntroductionsRoute
+  SponsorInboxRoute: typeof SponsorInboxRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -82,6 +92,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IntroductionsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/sponsor-inbox': {
+      id: '/sponsor-inbox'
+      path: '/sponsor-inbox'
+      fullPath: '/sponsor-inbox'
+      preLoaderRoute: typeof SponsorInboxRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -89,6 +106,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   DirectoryRoute: DirectoryRoute,
   IntroductionsRoute: IntroductionsRoute,
+  SponsorInboxRoute: SponsorInboxRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

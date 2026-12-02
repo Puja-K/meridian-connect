@@ -1,7 +1,14 @@
-import type { Attendee, ExplanationEvidence, MatchExplanation, Sponsor } from "./types";
+import type {
+  Attendee,
+  ExplanationEvidence,
+  MatchExplanation,
+  OpportunityExplanation,
+  Sponsor,
+} from "./types";
 
 // Bump when the model, prompt, or output rules change so mounted clients can use a new query key.
 export const EXPLANATION_REVISION = "4";
+export const OPPORTUNITY_REVISION = "1";
 
 export interface MatchEvidence {
   attendeePriorities: ExplanationEvidence[];
@@ -35,6 +42,21 @@ export function buildExplanationEvidence(attendee: Attendee, sponsor: Sponsor): 
 export function evidenceTerms(text: string): string[] {
   const words = text.toLowerCase().match(/[a-z]{4,}/g) ?? [];
   return words.map((word) => word.slice(0, 5));
+}
+
+export function fallbackOpportunity(evidence: MatchEvidence): OpportunityExplanation {
+  const { matchedNeeds, relevantCapabilities, evidenceIds, source } = fallbackExplanation(
+    "",
+    "",
+    evidence,
+  );
+  const priority = matchedNeeds[0]?.text.replace(/[.!?]$/, "");
+  const capability = relevantCapabilities[0]?.text;
+  const summary =
+    priority && capability
+      ? `The attendee listed “${priority}” as a priority. A conversation could help your team assess whether your “${capability}” capability fits that need.`
+      : "A conversation could help your team assess fit with the attendee’s stated priorities.";
+  return { summary, matchedNeeds, relevantCapabilities, evidenceIds, source };
 }
 
 export function fallbackExplanation(
