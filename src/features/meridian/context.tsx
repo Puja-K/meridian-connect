@@ -1,34 +1,52 @@
-import { createContext, useContext, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import { attendees } from "./data";
-import type { Attendee } from "./types";
+import { createIntroductionStore } from "./introduction-store";
+import type { Attendee, Introduction } from "./types";
+
+type Store = ReturnType<typeof createIntroductionStore>;
 interface DemoContextValue {
   attendee: Attendee;
-  setAttendeeId: (id: string) => void;
+  history: Introduction[];
+  setAttendeeId: Store["setAttendeeId"];
   enabled: boolean;
-  setEnabled: (enabled: boolean) => void;
-  reset: () => void;
+  setEnabled: Store["setEnabled"];
+  reset: Store["reset"];
   resetVersion: number;
+  introductions: Store["services"];
+  authorize: Store["authorize"];
+  cancelAuthorization: Store["cancelAuthorization"];
 }
 const DemoContext = createContext<DemoContextValue | null>(null);
 export function DemoProvider({ children }: { children: ReactNode }) {
-  const [attendeeId, setAttendeeId] = useState("a1");
-  const [enabled, setEnabled] = useState(true);
-  const [resetVersion, setResetVersion] = useState(0);
-  const attendee = attendees.find((a) => a.id === attendeeId) ?? attendees[0];
+  const [store] = useState(createIntroductionStore);
+  const { attendeeId, history, enabled, resetVersion } = useSyncExternalStore(
+    store.subscribe,
+    store.getSnapshot,
+    store.getServerSnapshot,
+  );
+  useEffect(() => store.connect(), [store]);
+  const attendee = attendees.find((a) => a.id === attendeeId);
   if (!attendee) return null;
   return (
     <DemoContext.Provider
       value={{
         attendee,
-        setAttendeeId,
+        history,
+        setAttendeeId: store.setAttendeeId,
         enabled,
-        setEnabled,
+        setEnabled: store.setEnabled,
         resetVersion,
-        reset: () => {
-          setAttendeeId("a1");
-          setEnabled(true);
-          setResetVersion((v) => v + 1);
-        },
+        reset: store.reset,
+        introductions: store.services,
+        authorize: store.authorize,
+        cancelAuthorization: store.cancelAuthorization,
       }}
     >
       {children}

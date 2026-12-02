@@ -16,10 +16,11 @@ import { IntroductionReview } from "./introduction-review";
 import { PageFooter } from "./shell";
 import type { Sponsor } from "./types";
 export function DirectoryView() {
-  const { attendee, resetVersion } = useDemo();
-  return <DirectoryContent key={`${attendee.id}-${resetVersion}`} />;
+  const { attendee, enabled, resetVersion } = useDemo();
+  return <DirectoryContent key={`${attendee.id}-${enabled}-${resetVersion}`} />;
 }
 function DirectoryContent() {
+  const { enabled } = useDemo();
   const [search, setSearch] = useState("");
   const [tier, setTier] = useState("all");
   const [selected, setSelected] = useState<Sponsor | null>(null);
@@ -48,6 +49,9 @@ function DirectoryContent() {
         </div>
       </div>
       <AttendeeProfile />
+      {!enabled && (
+        <p className="notice mb-6">Enable personalized discovery to request introductions.</p>
+      )}
       <div className="directory-tools">
         <div className="relative flex-1">
           <Search className="absolute left-3 top-3 text-muted-foreground" size={16} />
@@ -78,7 +82,12 @@ function DirectoryContent() {
       </div>
       <div className="sponsor-grid">
         {filtered.map((s) => (
-          <SponsorCard key={s.id} sponsor={s} onIntroduce={setSelected} />
+          <SponsorCard
+            key={s.id}
+            sponsor={s}
+            onIntroduce={setSelected}
+            introductionsEnabled={enabled}
+          />
         ))}
       </div>
       {!filtered.length && (

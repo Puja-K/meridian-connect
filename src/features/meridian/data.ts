@@ -1,4 +1,4 @@
-import type { Attendee, Sponsor, Introduction } from "./types.ts";
+import type { Attendee, Sponsor } from "./types.ts";
 export const attendees: Attendee[] = [
   {
     id: "a1",
@@ -217,28 +217,4 @@ export function contactFields(attendee: Attendee) {
     role: attendee.role,
     company: attendee.company,
   };
-}
-export function previewHistory(attendeeId: string): Introduction[] {
-  const attendee = attendees.find((a) => a.id === attendeeId);
-  if (!attendee || attendeeId !== "a1") return [];
-  return [
-    {
-      id: "demo-1",
-      attendeeId,
-      sponsorId: "s5",
-      status: "requested",
-      requestedAt: "2026-12-01T10:00:00Z",
-      sharedFields: contactFields(attendee),
-      synthetic: true,
-    },
-    {
-      id: "demo-2",
-      attendeeId,
-      sponsorId: "s6",
-      status: "revoked",
-      requestedAt: "2026-11-30T15:00:00Z",
-      sharedFields: contactFields(attendee),
-      synthetic: true,
-    },
-  ];
 }

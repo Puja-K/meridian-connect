@@ -1,39 +1,53 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ShieldCheck, ArrowRight, LoaderCircle } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { contactFields } from "./data";
 import { useDemo } from "./context";
-import { sponsorServices } from "./services";
 import { SponsorMark } from "./sponsor-card";
 import type { Sponsor, UIState, Introduction } from "./types";
-export function IntroductionReview({
-  sponsor,
-  onClose,
-}: {
-  sponsor: Sponsor;
-  onClose: () => void;
-}) {
-  const { attendee } = useDemo();
+type ReviewProps = { sponsor: Sponsor; onClose: () => void };
+
+export function IntroductionReview(props: ReviewProps) {
+  const { attendee, enabled, resetVersion } = useDemo();
+  if (!enabled) return null;
+  return <ConsentReview key={`${attendee.id}-${props.sponsor.id}-${resetVersion}`} {...props} />;
+}
+
+function ConsentReview({ sponsor, onClose }: ReviewProps) {
+  const { attendee, introductions, authorize, cancelAuthorization } = useDemo();
   const [consent, setConsent] = useState(false);
+  const authorization = useRef<symbol | undefined>(undefined);
+  const submitting = useRef(false);
+  useEffect(() => () => cancelAuthorization(authorization.current), [cancelAuthorization]);
   const [result, setResult] = useState<UIState<Introduction>>({ state: "idle" });
   const fields = contactFields(attendee);
   async function confirm() {
+    const token = authorization.current;
+    if (!consent || !token || submitting.current || result.state === "success") return;
+    submitting.current = true;
     setResult({ state: "loading" });
     try {
-      setResult(
-        await sponsorServices.requestIntroduction(attendee.id, sponsor.id, {
-          sponsorId: sponsor.id,
-          authorized: consent,
-          fields,
-        }),
-      );
+      const response = await introductions.requestIntroduction(attendee.id, sponsor.id, {
+        sponsorId: sponsor.id,
+        authorized: consent,
+        authorization: token,
+        fields,
+      });
+      if (response.state === "denied" && response.code === "CONSENT_REQUIRED") {
+        cancelAuthorization(token);
+        authorization.current = undefined;
+        setConsent(false);
+      }
+      setResult(response);
     } catch {
       setResult({
         state: "error",
         code: "UNEXPECTED",
-        message: "The service could not be reached. No sharing is confirmed.",
+        message: "The request could not be confirmed. Check My introductions before trying again.",
       });
+    } finally {
+      submitting.current = false;
     }
   }
   return (
@@ -73,8 +87,11 @@ export function IntroductionReview({
           <input
             type="checkbox"
             checked={consent}
+            disabled={result.state === "loading" || result.state === "success"}
             onChange={(e) => {
-              setConsent(e.target.checked);
+              cancelAuthorization(authorization.current);
+              authorization.current = e.target.checked ? authorize(sponsor.id) : undefined;
+              setConsent(authorization.current !== undefined);
               setResult({ state: "idle" });
             }}
           />
@@ -84,8 +101,8 @@ export function IntroductionReview({
           </span>
         </label>
         <div className="notice">
-          Synthetic preview only. The introduction service is not connected; confirmation will not
-          save a request or share contact details.
+          Confirmation saves a synthetic request in this browser. The sponsor receives no contact
+          details or message.
         </div>
         {(result.state === "error" || result.state === "denied") && (
           <div className="notice error" role="alert">
@@ -94,16 +111,17 @@ export function IntroductionReview({
         )}
         {result.state === "success" && (
           <div className="notice" role="status">
-            {result.mode === "synthetic-preview"
-              ? "Synthetic response only — no real introduction was saved."
-              : "Introduction requested."}
+            Demo introduction request saved. You can review it in My introductions.
           </div>
         )}
         <div className="flex justify-end gap-3 pt-2">
           <Button variant="outline" onClick={onClose}>
-            Cancel
+            {result.state === "success" ? "Done" : "Cancel"}
           </Button>
-          <Button disabled={!consent || result.state === "loading"} onClick={confirm}>
+          <Button
+            disabled={!consent || result.state === "loading" || result.state === "success"}
+            onClick={confirm}
+          >
             {result.state === "loading" ? (
               <>
                 <LoaderCircle className="animate-spin" />
