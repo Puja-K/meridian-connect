@@ -22,12 +22,23 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+function AttendeeControls() {
+  const { setAttendeeId } = useDemo();
+  return (
+    <>
+      <button onClick={() => setAttendeeId("a1")}>Select Alex Morgan</button>
+      <button onClick={() => setAttendeeId("a8")}>Select Jamie Wilson</button>
+    </>
+  );
+}
+
 async function renderDemo(path = "/") {
   const queryClient = new QueryClient();
   const root = createRootRoute({
     component: () => (
       <QueryClientProvider client={queryClient}>
         <DemoProvider>
+          <AttendeeControls />
           <MeridianShell />
         </DemoProvider>
       </QueryClientProvider>
@@ -51,27 +62,52 @@ async function renderDemo(path = "/") {
   });
 }
 
-async function openReview(sponsor: string) {
+async function sponsorCard(sponsor: string) {
   const heading = await screen.findByRole("heading", { name: sponsor, level: 3 });
   const card = heading.closest("article");
   if (!card) throw new Error("Expected a sponsor card");
-  fireEvent.click(within(card).getByRole("button", { name: "Request introduction" }));
+  return within(card);
+}
+
+async function openReview(sponsor: string) {
+  const card = await sponsorCard(sponsor);
+  const trigger = card.getByRole("button", { name: "Request introduction" });
+  expect(trigger).toBeEnabled();
+  trigger.focus();
+  fireEvent.click(trigger);
   const dialog = await screen.findByRole("dialog");
   const consent = within(dialog).getByRole("checkbox");
   const confirm = within(dialog).getByRole("button", { name: "Confirm introduction" });
   expect(consent).not.toBeChecked();
   expect(confirm).toBeDisabled();
-  return { dialog, consent, confirm };
+  return { dialog, consent, confirm, trigger };
+}
+
+async function confirmRequest(review: Awaited<ReturnType<typeof openReview>>) {
+  const { dialog, consent, confirm } = review;
+  fireEvent.click(consent);
+  expect(within(dialog).queryByRole("status")).not.toBeInTheDocument();
+  fireEvent.click(confirm);
+  expect(within(dialog).queryByRole("status")).not.toBeInTheDocument();
+
+  const status = await within(dialog).findByRole("status");
+  const title = within(dialog).getByRole("heading", { name: "Review your introduction" });
+  expect(title.nextElementSibling).toBe(status);
+  expect(status).toHaveTextContent("Introduction request submitted");
+  expect(
+    within(dialog).queryByRole("button", { name: "Confirm introduction" }),
+  ).not.toBeInTheDocument();
+  return status;
 }
 
 async function saveRequest(sponsor: string) {
-  const { dialog, consent, confirm } = await openReview(sponsor);
-  fireEvent.click(consent);
-  fireEvent.click(confirm);
-  expect(await within(dialog).findByRole("status")).toHaveTextContent(
-    /demo introduction request saved/i,
-  );
-  fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
+  const review = await openReview(sponsor);
+  await confirmRequest(review);
+  fireEvent.click(within(review.dialog).getByRole("button", { name: "Done" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  const card = await sponsorCard(sponsor);
+  expect(card.getByRole("button", { name: "Introduction requested" })).toBeDisabled();
+  await waitFor(() => expect(card.getByRole("heading", { name: sponsor })).toHaveFocus());
 }
 
 const historyLink = (count: number) =>
@@ -81,25 +117,49 @@ describe("Introduction journeys", () => {
   it("Demo A saves only after consent and keeps the sidebar and history in sync across reload and reset", async () => {
     await renderDemo();
     expect(historyLink(0)).toBeInTheDocument();
+    expect(screen.getByRole("banner")).toHaveTextContent(/Chicago, Illinois.*December 8–10/);
     const review = await openReview("Stackline");
     expect(within(review.dialog).getByText("alex.morgan@northstar.example")).toBeInTheDocument();
+    expect(
+      within(review.dialog).queryByText(/synthetic request in this browser/i),
+    ).not.toBeInTheDocument();
     fireEvent.click(review.confirm);
     fireEvent.click(within(review.dialog).getByRole("button", { name: "Cancel" }));
     expect(historyLink(0)).toBeInTheDocument();
 
-    await saveRequest("Stackline");
+    const saving = await openReview("Stackline");
+    const status = await confirmRequest(saving);
+    expect(saving.trigger).toBeDisabled();
+    expect(saving.trigger).toHaveTextContent("Introduction requested");
+    expect(status).toHaveTextContent(
+      "Your introduction request for Stackline has been saved. You can review it in My Introductions.",
+    );
+    fireEvent.click(within(saving.dialog).getByRole("link", { name: "View My Introductions" }));
+    expect(await screen.findByText("Request saved", { exact: true })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(historyLink(1)).toBeInTheDocument();
-    fireEvent.click(historyLink(1));
-    expect(await screen.findByText("Demo request saved")).toBeInTheDocument();
-    expect(screen.getByText("1 active request")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(/^1\s*Active introduction request$/);
+    expect(screen.queryByText(/Browser-local demo history/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/Introduction request saved ·/i)).toBeInTheDocument();
+    expect(screen.getByText("Authorized contact details", { exact: true })).toBeInTheDocument();
+    expect(screen.getByText("View contact details")).toBeInTheDocument();
 
     cleanup();
-    await renderDemo("/introductions");
-    expect(await screen.findByText("Demo request saved")).toBeInTheDocument();
-    expect(historyLink(1)).toBeInTheDocument();
+    await renderDemo();
+    const reloaded = await sponsorCard("Stackline");
+    expect(reloaded.getByRole("button", { name: "Introduction requested" })).toBeDisabled();
+    fireEvent.click(historyLink(1));
+    expect(await screen.findByText("Request saved", { exact: true })).toBeInTheDocument();
 
     fireEvent.click(screen.getAllByRole("button", { name: "Reset demo" })[0]!);
     expect(await screen.findByText("No introduction requests yet")).toBeInTheDocument();
+    fireEvent.click(
+      within(screen.getByRole("navigation", { name: "Main navigation" })).getByRole("link", {
+        name: "Discover sponsors",
+      }),
+    );
+    const reset = await sponsorCard("Stackline");
+    expect(reset.getByRole("button", { name: "Request introduction" })).toBeEnabled();
     expect(historyLink(0)).toBeInTheDocument();
     expect(localStorage.getItem(INTRODUCTION_STORAGE_KEY)).toBeNull();
   });
@@ -107,19 +167,93 @@ describe("Introduction journeys", () => {
   it("Demo C keeps revoked requests in history and starts the next review unchecked", async () => {
     await renderDemo();
     await saveRequest("Stackline");
-    const beforeRevocation = await openReview("Stackline");
-    fireEvent.click(within(beforeRevocation.dialog).getByRole("button", { name: "Cancel" }));
+    fireEvent.click(historyLink(1));
+    await screen.findByText("Request saved", { exact: true });
+    fireEvent.click(screen.getByRole("link", { name: "Discover sponsors" }));
+    const card = await sponsorCard("Stackline");
+    const requested = card.getByRole("button", { name: "Introduction requested" });
+    expect(requested).toBeDisabled();
+    fireEvent.click(requested);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     fireEvent.click(historyLink(1));
     fireEvent.click(await screen.findByRole("button", { name: "Revoke consent" }));
     expect(await screen.findByText("Consent revoked")).toBeInTheDocument();
-    expect(screen.getByText("0 active requests")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(/^0\s*Active introduction requests$/);
+    expect(screen.getByText("Previously authorized contact details")).toBeInTheDocument();
+    expect(screen.getByText("View contact details")).toBeInTheDocument();
     expect(historyLink(0)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("link", { name: "Sponsor directory" }));
+    fireEvent.click(screen.getByRole("link", { name: "Discover sponsors" }));
     await saveRequest("Stackline");
     fireEvent.click(historyLink(1));
-    expect(await screen.findByText("Demo request saved")).toBeInTheDocument();
+    expect(await screen.findByText("Request saved", { exact: true })).toBeInTheDocument();
     expect(screen.getByText("Consent revoked")).toBeInTheDocument();
+  });
+
+  it("tracks a featured sponsor’s active request independently for each attendee", async () => {
+    await renderDemo();
+    fireEvent.click(screen.getByRole("button", { name: "Select Jamie Wilson" }));
+    expect(await screen.findByText("FEATURED PLATINUM SPONSOR")).toBeInTheDocument();
+    await saveRequest("Nexora");
+
+    fireEvent.click(screen.getByRole("link", { name: "Sponsor directory" }));
+    const directory = await sponsorCard("Nexora");
+    expect(directory.getByRole("button", { name: "Introduction requested" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("link", { name: "Discover sponsors" }));
+    await screen.findByText("FEATURED PLATINUM SPONSOR");
+    const featured = await sponsorCard("Nexora");
+    expect(featured.getByRole("button", { name: "Introduction requested" })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Select Alex Morgan" }));
+    const organic = screen.getByRole("region", { name: "Organic sponsor recommendations" });
+    expect(await within(organic).findByRole("heading", { name: "Nexora" })).toBeInTheDocument();
+    expect(
+      (await sponsorCard("Nexora")).getByRole("button", { name: "Request introduction" }),
+    ).toBeEnabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Select Jamie Wilson" }));
+    await screen.findByText("FEATURED PLATINUM SPONSOR");
+    expect(
+      (await sponsorCard("Nexora")).getByRole("button", { name: "Introduction requested" }),
+    ).toBeDisabled();
+  });
+
+  it("starts at zero and uses the plural label when two requests are active", async () => {
+    await renderDemo("/introductions");
+    expect(screen.getByRole("status")).toHaveTextContent(/^0\s*Active introduction requests$/);
+    fireEvent.click(screen.getByRole("link", { name: "Sponsor directory" }));
+    await saveRequest("Stackline");
+    await saveRequest("Nexora");
+    fireEvent.click(historyLink(2));
+    await screen.findByText("Active introduction requests");
+    expect(screen.getByRole("status")).toHaveTextContent(/^2\s*Active introduction requests$/);
+  });
+
+  it("shows a failed-save alert below the title and allows a retry with no duplicate request", async () => {
+    await renderDemo();
+    const { dialog, consent, confirm } = await openReview("Stackline");
+    fireEvent.click(consent);
+    const failingWrite = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("Storage unavailable");
+    });
+    fireEvent.click(confirm);
+    const alert = await within(dialog).findByRole("alert");
+    expect(
+      within(dialog).getByRole("heading", { name: "Review your introduction" }).nextElementSibling,
+    ).toBe(alert);
+    expect(within(dialog).queryByRole("status")).not.toBeInTheDocument();
+    expect(consent).toBeChecked();
+    expect(confirm).toBeEnabled();
+    expect(localStorage.getItem(INTRODUCTION_STORAGE_KEY)).toBeNull();
+    failingWrite.mockRestore();
+
+    fireEvent.click(confirm);
+    expect(await within(dialog).findByRole("status")).toHaveTextContent(
+      "Introduction request submitted",
+    );
+    fireEvent.click(within(dialog).getByRole("link", { name: "View My Introductions" }));
+    await screen.findByText("Request saved", { exact: true });
+    expect(screen.getByRole("status")).toHaveTextContent(/^1\s*Active introduction request$/);
   });
 
   it("disables creation while keeping the directory and navigation available", async () => {

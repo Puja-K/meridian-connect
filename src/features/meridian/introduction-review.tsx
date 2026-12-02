@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { ShieldCheck, ArrowRight, LoaderCircle } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { ShieldCheck, ArrowRight, CircleCheck, LoaderCircle } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { contactFields } from "./data";
@@ -21,6 +22,12 @@ function ConsentReview({ sponsor, onClose }: ReviewProps) {
   const submitting = useRef(false);
   useEffect(() => () => cancelAuthorization(authorization.current), [cancelAuthorization]);
   const [result, setResult] = useState<UIState<Introduction>>({ state: "idle" });
+  const saved = result.state === "success";
+  const opener = useRef<HTMLElement | null>(null);
+  const confirmation = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (saved) confirmation.current?.focus();
+  }, [saved]);
   const fields = contactFields(attendee);
   async function confirm() {
     const token = authorization.current;
@@ -57,84 +64,120 @@ function ConsentReview({ sponsor, onClose }: ReviewProps) {
         if (!open) onClose();
       }}
     >
-      <DialogContent className="max-h-[90dvh] overflow-y-auto max-w-lg">
+      <DialogContent
+        className="max-h-[90dvh] overflow-y-auto max-w-lg"
+        onOpenAutoFocus={() => {
+          const active = document.activeElement;
+          if (active instanceof HTMLElement) opener.current = active;
+        }}
+        onCloseAutoFocus={(event) => {
+          const trigger = opener.current;
+          if (!trigger?.isConnected) return;
+          event.preventDefault();
+          if (trigger instanceof HTMLButtonElement && trigger.disabled) {
+            trigger.closest("article")?.querySelector("h3")?.focus();
+          } else {
+            trigger.focus();
+          }
+        }}
+      >
         <div className="page-eyebrow">
           <ShieldCheck size={14} />
           YOUR CONNECTION. YOUR CHOICE.
         </div>
         <DialogTitle className="text-2xl font-display">Review your introduction</DialogTitle>
-        <DialogDescription>
-          Review the contact details proposed for sharing with {sponsor.name}.
-        </DialogDescription>
-        <div className="flex items-center gap-3 py-2">
-          <SponsorMark sponsor={sponsor} />
-          <div>
-            <h3 className="font-semibold">{sponsor.name}</h3>
-            <p className="text-xs text-muted-foreground">{sponsor.tagline}</p>
-          </div>
-        </div>
-        <dl className="contact-fields">
-          <dt>Full name</dt>
-          <dd>{fields.name}</dd>
-          <dt>Email address</dt>
-          <dd>{fields.email}</dd>
-          <dt>Role</dt>
-          <dd>{fields.role}</dd>
-          <dt>Company</dt>
-          <dd>{fields.company}</dd>
-        </dl>
-        <label className="consent-label">
-          <input
-            type="checkbox"
-            checked={consent}
-            disabled={result.state === "loading" || result.state === "success"}
-            onChange={(e) => {
-              cancelAuthorization(authorization.current);
-              authorization.current = e.target.checked ? authorize(sponsor.id) : undefined;
-              setConsent(authorization.current !== undefined);
-              setResult({ state: "idle" });
-            }}
-          />
-          <span>
-            I authorize sharing <strong>only the four contact fields above</strong> with{" "}
-            <strong>{sponsor.name}</strong> for this introduction.
-          </span>
-        </label>
-        <div className="notice">
-          Confirmation saves a synthetic request in this browser. The sponsor receives no contact
-          details or message.
-        </div>
-        {(result.state === "error" || result.state === "denied") && (
-          <div className="notice error" role="alert">
-            {result.message}
-          </div>
-        )}
-        {result.state === "success" && (
-          <div className="notice" role="status">
-            Demo introduction request saved. You can review it in My introductions.
-          </div>
-        )}
-        <div className="flex justify-end gap-3 pt-2">
-          <Button variant="outline" onClick={onClose}>
-            {result.state === "success" ? "Done" : "Cancel"}
-          </Button>
-          <Button
-            disabled={!consent || result.state === "loading" || result.state === "success"}
-            onClick={confirm}
-          >
-            {result.state === "loading" ? (
-              <>
-                <LoaderCircle className="animate-spin" />
-                Confirming…
-              </>
-            ) : (
-              <>
-                Confirm introduction
-                <ArrowRight />
-              </>
+        {saved ? (
+          <>
+            <div
+              ref={confirmation}
+              tabIndex={-1}
+              role="status"
+              className="flex items-start gap-3 rounded-lg border border-emerald-700/30 bg-emerald-50 p-4 text-emerald-950 outline-offset-2 dark:border-emerald-400/40 dark:bg-emerald-950 dark:text-emerald-50"
+            >
+              <CircleCheck className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
+              <div>
+                <p className="font-semibold">Introduction request submitted</p>
+                <DialogDescription className="mt-1 text-sm text-current">
+                  Your introduction request for {sponsor.name} has been saved. You can review it in
+                  My Introductions.
+                </DialogDescription>
+              </div>
+            </div>
+            <div className="flex flex-wrap justify-end gap-3 pt-2">
+              <Button variant="outline" onClick={onClose}>
+                Done
+              </Button>
+              <Button asChild>
+                <Link to="/introductions" onClick={onClose}>
+                  View My Introductions
+                </Link>
+              </Button>
+            </div>
+          </>
+        ) : (
+          <>
+            {(result.state === "error" || result.state === "denied") && (
+              <div className="notice error" role="alert">
+                {result.message}
+              </div>
             )}
-          </Button>
-        </div>
+            <DialogDescription>
+              Review the contact details proposed for sharing with {sponsor.name}.
+            </DialogDescription>
+            <div className="flex items-center gap-3 py-2">
+              <SponsorMark sponsor={sponsor} />
+              <div>
+                <h3 className="font-semibold">{sponsor.name}</h3>
+                <p className="text-xs text-muted-foreground">{sponsor.tagline}</p>
+              </div>
+            </div>
+            <dl className="contact-fields">
+              <dt>Full name</dt>
+              <dd>{fields.name}</dd>
+              <dt>Email address</dt>
+              <dd>{fields.email}</dd>
+              <dt>Role</dt>
+              <dd>{fields.role}</dd>
+              <dt>Company</dt>
+              <dd>{fields.company}</dd>
+            </dl>
+            <label className="consent-label">
+              <input
+                type="checkbox"
+                checked={consent}
+                disabled={result.state === "loading"}
+                onChange={(e) => {
+                  cancelAuthorization(authorization.current);
+                  authorization.current = e.target.checked ? authorize(sponsor.id) : undefined;
+                  setConsent(authorization.current !== undefined);
+                  setResult({ state: "idle" });
+                }}
+              />
+              <span>
+                I authorize sharing <strong>only the four contact fields above</strong> with{" "}
+                <strong>{sponsor.name}</strong> for this introduction.
+              </span>
+            </label>
+            <div className="flex flex-wrap justify-end gap-3 pt-2">
+              <Button variant="outline" onClick={onClose}>
+                Cancel
+              </Button>
+              <Button disabled={!consent || result.state === "loading"} onClick={confirm}>
+                {result.state === "loading" ? (
+                  <>
+                    <LoaderCircle className="animate-spin" />
+                    Confirming…
+                  </>
+                ) : (
+                  <>
+                    Confirm introduction
+                    <ArrowRight />
+                  </>
+                )}
+              </Button>
+            </div>
+          </>
+        )}
       </DialogContent>
     </Dialog>
   );

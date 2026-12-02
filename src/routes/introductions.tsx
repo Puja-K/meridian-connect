@@ -57,16 +57,18 @@ function IntroductionHistory() {
         </div>
       </div>
       <AttendeeProfile />
-      <div className="notice mt-6">
-        <strong>Browser-local demo history.</strong> No sponsor receives contact details or
-        messages. Revocation ends the saved authorization for future use and keeps the request in
-        history.
-      </div>
-      {!!history.length && (
-        <p className="section-note mt-4">
-          {active} active {active === 1 ? "request" : "requests"}
+      <div
+        role="status"
+        aria-atomic="true"
+        className="mt-5 inline-flex max-w-full items-center gap-3 rounded-lg border border-border bg-card px-4 py-3"
+      >
+        <span className="font-display text-3xl font-semibold tabular-nums leading-none text-primary">
+          {active}
+        </span>
+        <p className="text-sm font-semibold text-foreground">
+          Active introduction {active === 1 ? "request" : "requests"}
         </p>
-      )}
+      </div>
       <div className="history-list">
         {history.map((i) => (
           <HistoryItem key={i.id} introduction={i} />
@@ -76,7 +78,7 @@ function IntroductionHistory() {
         <div className="empty-state">
           <Handshake className="mx-auto text-primary mb-5" size={35} />
           <h2 className="section-title">No introduction requests yet</h2>
-          <p className="section-note mb-6">There are no saved demo requests for {attendee.name}.</p>
+          <p className="section-note mb-6">There are no saved requests for {attendee.name}.</p>
           <Button asChild>
             <Link to="/">
               Discover sponsors
@@ -119,7 +121,7 @@ function HistoryItem({ introduction }: { introduction: Introduction }) {
         <div>
           <h2 className="section-title">{sponsor.name}</h2>
           <div className="section-note">
-            Saved demo request ·{" "}
+            Introduction request saved ·{" "}
             {new Date(introduction.requestedAt).toLocaleDateString("en-US", {
               month: "short",
               day: "numeric",
@@ -130,15 +132,15 @@ function HistoryItem({ introduction }: { introduction: Introduction }) {
         </div>
         <span className={`tier status ${introduction.status === "requested" ? "Gold" : ""}`}>
           <CircleDot size={10} />
-          {introduction.status === "revoked" ? "Consent revoked" : "Demo request saved"}
+          {introduction.status === "revoked" ? "Consent revoked" : "Request saved"}
         </span>
       </div>
       <div className="history-bottom">
         <div className="text-xs text-muted-foreground leading-relaxed">
           <span className="font-medium text-foreground">
             {introduction.status === "revoked"
-              ? "Previously authorized demo fields"
-              : "Authorized demo fields"}
+              ? "Previously authorized contact details"
+              : "Authorized contact details"}
           </span>
           <div>Name · Email address · Role · Company</div>
         </div>
@@ -155,7 +157,7 @@ function HistoryItem({ introduction }: { introduction: Introduction }) {
         )}
       </div>
       <details className="mt-4 text-xs text-muted-foreground">
-        <summary className="cursor-pointer">View demo contact fields</summary>
+        <summary className="cursor-pointer">View contact details</summary>
         <dl className="contact-fields mt-3">
           <dt>Full name</dt>
           <dd>{introduction.sharedFields.name}</dd>

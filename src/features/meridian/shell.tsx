@@ -96,7 +96,7 @@ export function MeridianShell() {
             </div>
             <div className="event-meta flex items-center gap-1.5">
               <MapPin size={11} />
-              Austin, Texas <span className="mx-1">·</span> December 8–10
+              Chicago, Illinois <span className="mx-1">·</span> December 8–10
             </div>
           </div>
           <div className="topbar-right">
