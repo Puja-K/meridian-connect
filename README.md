@@ -1,12 +1,38 @@
 # Meridian Connect
 
-Meridian Connect is a Product Lead take-home prototype for FutureProofing. It uses fictional Meridian Technology Summit profiles to explore how attendees discover relevant sponsors and review an introduction before deciding whether to share contact details.
+Meridian Connect is a Product Lead take-home prototype for FutureProofing. At the fictional Meridian Technology Summit, attendees discover relevant sponsors and decide whether to share contact details. Sponsors review consented introductions and record how relevant each opportunity is to their business. The prototype focuses on the step between finding a relevant sponsor and deciding whether a conversation is worth pursuing.
 
-## Product journeys
+**[Open the live Meridian Connect prototype](https://meridian-connect-mauve.vercel.app/)**
 
-1. **Discover sponsors** at `/`. Select a synthetic attendee to see three organic recommendations and, when eligible, a separate sponsored Platinum placement.
-2. **Browse the directory** at `/directory`. Explore approved sponsor information without personalization. Turning personalized discovery off opens this view without running the matcher.
-3. **Review introductions** at `/introductions`. Request a synthetic introduction after reviewing the proposed contact fields and granting permission for that sponsor. Review sponsor responses or revoke consent in My Introductions. In **Sponsor Inbox** at `/sponsor-inbox`, select a synthetic sponsor and respond to requests addressed to that sponsor.
+## Attendee and sponsor experience
+
+- **Discover sponsors** (`/`). See three relevance-ranked organic recommendations with evidence-grounded **Why this match?** explanations. An eligible Platinum sponsor can appear in a separate placement labeled **Sponsored**.
+- **Sponsor directory** (`/directory`). Browse approved sponsors without personalization. Turning off personalized discovery shows the directory without running the matcher.
+- **My introductions** (`/introductions`). Submit an introduction with sponsor-specific consent, see the sponsor’s response, and revoke consent to withdraw future contact access.
+- **Sponsor Inbox** (`/sponsor-inbox`). Use the independent **Demo sponsor** selector to see that sponsor’s submitted requests and historical responses. Review automatic, evidence-grounded **Why this opportunity?** explanations, then choose **Accept introduction** or **Decline** on a pending request. While consent is active, rate it **Highly relevant**, **Somewhat relevant**, or **Not relevant**, and update that rating independently of the response. **Highly relevant matches** summarizes current ratings for the selected sponsor.
+
+## Demo journeys
+
+Run each journey in the same browser. Use **Reset demo** before a journey if you want to clear prior requests, responses, and ratings.
+
+- **A · Successful attendee match and consented introduction.** Reset, select Alex Morgan, and open Stackline in Discover sponsors. Review **Why this match?**, then submit with the initially unchecked consent box. In Sponsor Inbox, select Stackline, check the authorized contact details and **Why this opportunity?**, and accept. My introductions shows **Accepted** after a refresh. The discovery card still shows **Introduction requested**.
+- **B · Organic recommendations and Platinum placement.** Select Jamie Wilson. Relayworks (0.675094), Dataloom (0.583086), and Stackline (0.541711) appear organically. Nexora (0.519190) appears separately as featured Platinum. A sponsor cannot appear in both placements, and Platinum status does not change organic rank.
+- **C · Consent protection.** Open an introduction review with the consent box unchecked and verify **Confirm introduction** is disabled. Grant consent, submit, and verify the request appears for the right sponsor. Select **Revoke consent** in My introductions. The sponsor sees the historical status and dates without contact details, opportunity text, or actions. Choose a different sponsor to verify isolation. Returning to discovery and opening another request requires fresh consent.
+- **D · Sponsor opportunity review and match-quality feedback**
+    1. Select **Reset demo** for a clean state. In **Discover sponsors**, select **Alex Morgan**, find **Stackline**, and click **Request introduction**. Review the contact fields, check the sponsor-specific consent box, and select **Confirm introduction**.
+    2. Open **Sponsor Inbox** and choose **Stackline** under **Demo sponsor**. Alex’s card shows **Request submitted**. Review the authorized name, role, company, and email alongside **Why this opportunity?**. The explanation appears automatically with an evidence preview if the AI response is unavailable.
+    3. Under **How relevant is this introduction to your business?**, select **Highly relevant**. Confirm **Feedback saved.** appears and **Highly relevant matches** reads **1 of 1 rated introduction**. Change it to **Somewhat relevant** and confirm the summary reads **0 of 1 rated introduction**.
+    4. Select **Accept introduction**. The request shows **Accepted** and the **Somewhat relevant** rating stays selected. **Decline** is also available on submitted requests with active consent.
+    5. Open **My introductions** as Alex and verify Stackline shows **Accepted**. Refresh to check that the request and disposition persist. Reopen **Sponsor Inbox** and reselect **Stackline** to verify the saved rating. The sponsor selector resets on refresh.
+    6. Optionally, select **Revoke consent** in **My introductions** and return to **Sponsor Inbox** as Stackline. The historical record remains, and contact details, opportunity text, and rating controls are hidden. With this single request, **Highly relevant matches** reads **No feedback yet.**
+    
+    This journey shows how a consented request becomes a sponsor review, how an attendee sees the sponsor’s response, and how relevance feedback can be captured independently. Responses and ratings persist in the same browser.
+
+## Prototype limitations
+
+Attendees and sponsors are synthetic personas. Requests, sponsor responses, consent events, and ratings are stored in the same browser. The persona selectors provide no production authentication or authorization. The demo sends no real emails, notifications, or contact details to sponsors and has no cross-browser or cross-device synchronization.
+
+Acceptance records a simulated response. Meeting qualification and scheduling are outside the prototype. Ratings illustrate how sponsor relevance could be measured and provide no evidence of actual sponsor satisfaction, engagement, or renewal impact. A production version would require server-side identity, authorization, consent records, persistence, and operational controls.
 
 ## Milestone 1
 
@@ -54,17 +80,11 @@ The storage key is unchanged. Version 1 records are read as Submitted, preservin
 
 **Why this opportunity?** appears immediately using a deterministic evidence preview. The browser-local service checks the selected sponsor and the stored consent before requesting a model explanation and before returning the response. The existing server function accepts an allowlisted synthetic evidence payload for this mode. It receives declared priorities and approved sponsor facts with evidence references, with no contact fields, request IDs, consent events, or history. The server can validate that evidence matches the synthetic catalog. It has no access to browser-local records and cannot authenticate the selected persona. The same server-side GPT-4.1 mini integration validates the cited evidence and screens for detectable commercial claims. Successful responses are cached by evidence and prompt version within each server instance. A revoked record never displays a cached explanation. The preview remains if the model is unavailable, abstains, or returns unusable text. [Sponsor prompt and validation](docs/ai-prompts.md#sponsor-opportunity-explanations--revision-1)
 
-### Demo journeys
-
-- **A · Acceptance.** Reset, select Alex Morgan, and open Stackline in Discover Sponsors. Review **Why this match?**, then submit with the initially unchecked consent box. In Sponsor Inbox, select Stackline, check the authorized contact details and **Why this opportunity?**, and accept. My Introductions shows **Accepted** after a refresh. The discovery card still shows **Introduction requested**.
-- **B · Sponsor-neutral ranking.** Select Jamie Wilson. Relayworks (0.675094), Dataloom (0.583086), and Stackline (0.541711) appear organically. Nexora (0.519190) appears separately as featured Platinum. A sponsor cannot appear in both placements.
-- **C · Revocation.** Submit an introduction and verify it appears for the right sponsor. Revoke consent in My Introductions. The sponsor sees the historical status and dates without contact details, opportunity text, or actions. Choose a different sponsor to verify isolation. Returning to discovery and opening another request requires fresh consent.
-
 ## Milestone 5.1 · Sponsor match-quality feedback
 
 In **Sponsor Inbox**, choose **Highly relevant**, **Somewhat relevant**, or **Not relevant** to rate a consent-active introduction. Feedback is optional and can be changed whether the request is Submitted, Accepted, or Declined. The rating has no effect on the disposition, matching, or eligibility.
 
-**Highly relevant matches** shows the number of current high ratings out of all currently rated, consent-active requests for the selected sponsor. Each request contributes at most once. The inbox shows **No feedback yet.** when there are no eligible ratings. Revocation removes the rating control and excludes the rating from the metric while retaining it in browser-local history. Reset demo clears ratings with the requests.
+**Highly relevant rate = requests currently rated Highly relevant ÷ all currently rated, consent-active introduction requests for the selected sponsor.** Both counts exclude revoked requests and each request contributes at most once. The inbox shows the counts, or **No feedback yet.** when there are no eligible ratings. The broader proposed pilot KPI would count both **Highly relevant** and **Somewhat relevant** in its numerator. The implemented inbox metric counts only **Highly relevant**.
 
 The same storage key reads version 1 and 2 records as unrated and writes version 3 on the next successful change. Existing request IDs, timestamps, dispositions, and consent events are preserved. Version 3 adds an optional rating and last-update timestamp to each request. Demo ratings illustrate a sponsor-value measurement and cannot establish actual sponsor satisfaction, engagement, or retention.
 
@@ -131,4 +151,4 @@ The repository syncs with the [Lovable editor](https://lovable.dev/projects/2041
 
 The wrapper’s Nitro integration detects Vercel from `VERCEL=1`. No preset override is required there. To explicitly reproduce the Vercel target locally, run `NITRO_PRESET=vercel npm run build`. The resulting `.vercel/output/config.json` contains the routing manifest, and `.vercel/output/functions/__server.func/.vc-config.json` declares `nodejs22.x`. [TanStack Start on Vercel](https://vercel.com/docs/frameworks/full-stack/tanstack-start) · [Vercel environment variables](https://vercel.com/docs/environment-variables)
 
-The generated function has been exercised locally with Node.js 22, including page rendering, the explanation RPC, and a server-only test credential with a mocked OpenAI response. A Vercel Preview still needs to verify hosted framework detection, secret binding, same-origin server-function requests, and outbound access to OpenAI. With no key, discovery continues to show its evidence previews.
+The public Vercel deployment serves Discover sponsors, Sponsor Inbox, and My introductions. The generated Node.js 22 function was also exercised locally for page rendering and the explanation RPC with a mocked OpenAI response. Without an API key, explanations use their evidence previews.
